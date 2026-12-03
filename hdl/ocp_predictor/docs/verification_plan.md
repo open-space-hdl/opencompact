@@ -66,6 +66,7 @@ gaps and 40 % output stalls (suffix `_bp`). Simulator: GHDL.
 | `test_sweep` of `ocp_image_start_tb` (TC-PR-40) | For BI and BSQ order and every combination of NX from 1 to 64, every M from 1 to the maximum NZ and NY in {1, 2, 3, 64}, and in addition the maxima of rc01 to rc05, also without prediction bands (P = 0): the conditions computed by the sequencer equal the elaboration function for the same values, and the sequencer needs the same number of cycles for every input. With the runtime parameters (rp01, rp02 and c01 in lossless BIP order, where the distance of the central local differences of the previous sub-frame decides with M < NZ; `RuntimeM_g`) every M from 1 to min(`SubFrameDepth_g`, NZ) of every point is given on `In_M` and compared with the elaboration function for that M | PR-RC-03, PR-RP-01 |
 | `test_runtime` rc01 to rc05 of `ocp_predictor_tb` (TC-PR-41) | The entropy coder input sequence of every image of the seeded sequence of TC-CO-52 equals `ocp_model`, and the cycles of the input and the image-start cycles equal the throughput model with the runtime dimensions; rc02 runs without stride order | PR-RC-01, PR-RC-02, PR-RC-03, PR-RC-04 |
 | `test_runtime` rp01 to rp03 (TC-PR-42) | `RuntimeParams_g` true: the entropy coder input sequence of every image of the sequence of TC-CO-59 (M and the weight update parameters drawn per image, among them every bound) equals `ocp_model`, also with input gaps and output stalls, and the cycles of the input and the image-start cycles equal the throughput model with the M of the image | PR-RP-01, PR-RP-02 |
+| `test_golden` of the configurations that reach vmax, `test_runtime` rp01 to rp03 (TC-PR-43) | Range of the weight update scaling exponent (architecture section 6): rho(t) takes vmin at t = 0 of every band and vmax in 27 of the 62 configurations of `tools/ocp_configs.py` (among them c19 with vmin = -6 and vmax = 9, and c23 with vmin = vmax), and the runtime parameter sequences take vmin = -6 and vmax = 9; the simulator checks every value against the range of the field, so that a range narrowed at either end, with constant or with runtime parameters, fails these test cases (mutation proof in the verification report) | PR-WU-01, PR-RP-02 |
 
 Every test also checks that no memory error is signalled (PR-FT-01, no error injection) and that no item follows the
 last one.
@@ -83,7 +84,7 @@ last one.
 | PR-PD-01 to PR-PD-03 | TC-PR-01, TC-PR-02, TC-PR-09, TC-PR-11, TC-PR-15 |
 | PR-QU-01 to PR-QU-03 | TC-PR-01, TC-PR-04 to TC-PR-06, TC-PR-10, TC-PR-16, TC-PR-19, TC-PR-38 |
 | PR-SR-01 | TC-PR-04, TC-PR-06, TC-PR-34 |
-| PR-WU-01, PR-WU-02 | TC-PR-01, TC-PR-03, TC-PR-09, TC-PR-11, TC-PR-15 |
+| PR-WU-01, PR-WU-02 | TC-PR-01, TC-PR-03, TC-PR-09, TC-PR-11, TC-PR-15; the range of rho(t) TC-PR-43 |
 | PR-MP-01 | TC-PR-01 to TC-PR-06, TC-PR-11, TC-PR-16, TC-PR-19 (all test cases check the mapped quantizer indices) |
 | PR-TP-01 | all test cases without back pressure (cycles of the input against the throughput model), TC-PR-25 to TC-PR-30 |
 | PR-TP-02 | TC-PR-13, TC-PR-25, TC-PR-26, TC-PR-28; without the loop (`Speculation_g` false) TC-PR-39 |
@@ -93,4 +94,4 @@ last one.
 | PR-RC-03 | TC-PR-40, TC-PR-41; in the core TC-CO-54 |
 | PR-RC-04 | TC-PR-41; in the core TC-CO-52 |
 | PR-RP-01 | TC-PR-40, TC-PR-42; in the core TC-CO-59 |
-| PR-RP-02 | TC-PR-42; in the core TC-CO-59 |
+| PR-RP-02 | TC-PR-42, TC-PR-43; in the core TC-CO-59 |

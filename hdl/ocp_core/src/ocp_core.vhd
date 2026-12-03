@@ -94,6 +94,9 @@ entity ocp_core is
         -- Image framing: In_Last marks the last sample of every image (In_Error with it: the image ends
         -- with an error), errors are flagged on Out_Error
         UseInLast_g            : boolean                   := false;
+        -- Image flag of double memory errors: a detected double error (Ecc_Ded) sets Out_Error and
+        -- Out_EccError on the last word of every image in the core at that time
+        EccImageError_g        : boolean                   := false;
         -- Runtime configuration: NX, NY, NZ (1 to the maxima XSize_g, YSize_g, ZSize_g) and the
         -- band-independent error limit values of every image from the configuration inputs
         RuntimeConfig_g        : boolean                   := false;
@@ -123,13 +126,16 @@ entity ocp_core is
         Lim_Data           : in    std_logic_vector(15 downto 0) := (others => '0');
         -- Compressed image: byte n of a word in Out_Data(8n + 7 downto 8n), the first byte in bits 7:0;
         -- the last word of an image marks its valid bytes, contiguous from byte 0; Out_Error on the
-        -- last word of an image with a framing error ('0' on every other word)
+        -- last word of an image with a framing error or, with EccImageError_g, a detected double memory
+        -- error, Out_EccError on the last word of an image with a detected double memory error ('0' on
+        -- every other word)
         Out_Valid          : out   std_logic;
         Out_Ready          : in    std_logic;
         Out_Data           : out   std_logic_vector(OutWidth_g - 1 downto 0);
         Out_Keep           : out   std_logic_vector(OutWidth_g / 8 - 1 downto 0);
         Out_Last           : out   std_logic;
         Out_Error          : out   std_logic;
+        Out_EccError       : out   std_logic;
         -- Memory errors (pulses): corrected single error, detected double error
         Ecc_Sec            : out   std_logic;
         Ecc_Ded            : out   std_logic;
@@ -439,6 +445,9 @@ architecture rtl of ocp_core is
     -- same delta cycle (the Open Logic width converters check the byte enables of every valid word)
     signal OutValid : std_logic;
     signal OutLast  : std_logic;
+    -- Error flag of the image framing and of double memory errors with the last word of an image
+    signal FrameErr : std_logic;
+    signal EccErr   : std_logic;
     signal OutData  : std_logic_vector(OutWidth_g - 1 downto 0);
     signal OutKeep  : std_logic_vector(OutWidth_g / 8 - 1 downto 0);
 
@@ -917,7 +926,7 @@ begin
                 Out_Valid     => OutValid,
                 Out_Ready     => Out_Ready,
                 Out_Last      => OutLast,
-                Out_Error     => Out_Error,
+                Out_Error     => FrameErr,
                 Ev_ImageError => Ev_ImageError,
                 Cfg_Take      => Take,
                 Cfg_XSize     => std_logic_vector(Lim.X),
@@ -933,7 +942,7 @@ begin
         ValValid      <= Lim_Valid;
         Lim_Ready     <= ValReady;
         SmpEnd        <= '0';
-        Out_Error     <= '0';
+        FrameErr      <= '0';
         Ev_ImageError <= '0';
     end generate;
 
@@ -1266,5 +1275,67 @@ begin
     Out_Last  <= OutLast;
     Ecc_Sec   <= PredSec or CoderSec;
     Ecc_Ded   <= PredDed or CoderDed;
+
+    -----------------------------------------------------------------------------------------------
+    -- Image flag of double memory errors
+    -----------------------------------------------------------------------------------------------
+    g_ecc_flag : if EccImageError_g generate
+
+        -- Images in the core: counted from their start at the input (the first sample or error limit value
+        -- accepted, ImgStart) to their last word taken at the output. A detected double error was read for an item
+        -- of one of them, which the counters cannot tell apart: it flags them all, they leave in order, and
+        -- Flagged counts the next last words to flag. The images in the core are bounded by those that wait for
+        -- their header (Waiting) and the few in the bit packer; the counter range holds far more
+        constant InCoreMax_c : positive := 63;
+
+        signal InCore  : natural range 0 to InCoreMax_c;
+        signal Flagged : natural range 0 to InCoreMax_c;
+
+    begin
+
+        p_ecc_flag : process (Clk) is
+            variable InCore_v : natural range 0 to InCoreMax_c;
+            variable Leave_v  : boolean;
+        begin
+            if rising_edge(Clk) then
+                Leave_v  := OutValid = '1' and Out_Ready = '1' and OutLast = '1';
+                InCore_v := InCore;
+                if ImgStart = '1' and InCore_v < InCoreMax_c then
+                    InCore_v := InCore_v + 1;
+                end if;
+                if Leave_v and InCore_v > 0 then
+                    InCore_v := InCore_v - 1;
+                end if;
+                InCore <= InCore_v;
+                -- A double error in this clock cycle flags every image still in the core after it (an image whose
+                -- last word leaves in this cycle was not read for: its items have left the memories)
+                if PredDed = '1' or CoderDed = '1' then
+                    Flagged <= InCore_v;
+                elsif Leave_v and Flagged > 0 then
+                    Flagged <= Flagged - 1;
+                end if;
+                if Rst = '1' then
+                    InCore  <= 0;
+                    Flagged <= 0;
+                end if;
+            end if;
+        end process;
+
+        -- pragma translate_off
+        assert not (rising_edge(Clk) and Rst = '0' and ImgStart = '1' and InCore = InCoreMax_c)
+            report "ocp_core: more images in the core than the counter of the image flag of memory errors holds"
+            severity failure;
+        -- pragma translate_on
+
+        EccErr <= OutValid and OutLast and toSl(Flagged > 0);
+
+    end generate;
+
+    g_no_ecc_flag : if not EccImageError_g generate
+        EccErr <= '0';
+    end generate;
+
+    Out_Error    <= FrameErr or EccErr;
+    Out_EccError <= EccErr;
 
 end architecture;

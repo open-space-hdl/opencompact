@@ -6,10 +6,11 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Input adapter: takes service data units (SDUs) of big-endian sample containers of ceil(D/8) bytes
--- from a byte stream and outputs one sample per beat to ocp_core. The user signal of an SDU marks
--- the last SDU of an image and flags faulty SDUs; a faulty SDU, or one that does not hold a whole
--- number of samples, ends its image with an error, and the rest of that image is discarded.
+-- Input adapter: takes service data units (SDUs) of sample containers of ceil(D/8) bytes (big-endian,
+-- or little-endian with LittleEndian_g) from a byte stream and outputs one sample per beat to
+-- ocp_core. The user signal of an SDU marks the last SDU of an image and flags faulty SDUs; a faulty
+-- SDU, or one that does not hold a whole number of samples, ends its image with an error, and the
+-- rest of that image is discarded.
 --
 -- Documentation: hdl/ocp_input_adapter/docs/specification.md
 
@@ -34,6 +35,9 @@ entity ocp_input_adapter is
         InWidth_g       : positive                                   := 128;
         -- Bits per sample (D); a sample container has ceil(D/8) bytes
         DynamicRange_g  : positive range 2 to 32                     := 16;
+        -- Byte order of a container: false big-endian (the first byte is the most significant one), true
+        -- little-endian (the first byte is the least significant one)
+        LittleEndian_g  : boolean                                    := false;
         -- User signal: end mark (In_User and UserLastMask_g) = UserLastValue_g, faulty SDU
         -- (In_User and UserErrorMask_g) /= 0, both evaluated with the last beat of an SDU
         UserWidth_g     : positive range 1 to 64                     := 1;
@@ -131,6 +135,7 @@ begin
         variable Mark_v  : boolean;
         variable Fault_v : boolean;
         variable Smp_v   : std_logic_vector(CntW_c - 1 downto 0);
+        variable Byte_v  : std_logic_vector(7 downto 0);
     begin
         v           := r;
         v.EvError   := '0';
@@ -191,13 +196,18 @@ begin
             end if;
         end if;
 
-        -- Big-endian container: the first byte is the most significant one; missing bytes of an
-        -- incomplete last container are zero
+        -- Big-endian container: the first byte is the most significant one; little-endian container: the
+        -- first byte is the least significant one. Missing bytes of an incomplete last container are zero
         for i in 0 to Bytes_c - 1 loop
             if ConvBe(i) = '1' then
-                Smp_v(8 * (Bytes_c - 1 - i) + 7 downto 8 * (Bytes_c - 1 - i)) := ConvData(8 * i + 7 downto 8 * i);
+                Byte_v := ConvData(8 * i + 7 downto 8 * i);
             else
-                Smp_v(8 * (Bytes_c - 1 - i) + 7 downto 8 * (Bytes_c - 1 - i)) := (others => '0');
+                Byte_v := (others => '0');
+            end if;
+            if LittleEndian_g then
+                Smp_v(8 * i + 7 downto 8 * i) := Byte_v;
+            else
+                Smp_v(8 * (Bytes_c - 1 - i) + 7 downto 8 * (Bytes_c - 1 - i)) := Byte_v;
             end if;
         end loop;
 

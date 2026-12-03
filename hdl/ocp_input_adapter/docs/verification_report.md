@@ -10,11 +10,15 @@ release; a run with coverage is the functional evidence and the code coverage at
 
 | Test | Configurations | Passed |
 | --- | --- | --- |
-| `test_samples` (TC-IA-01) | 18 | 18 |
-| `test_faults` (TC-IA-02) | 18 | 18 |
-| `test_reset` (TC-IA-03) | 18 | 18 |
-| `test_rate` (TC-IA-04) | 18 | 18 |
-| `lint/synth_check.py` (TC-IA-05) | 18 configurations synthesize, `InWidth_g` = 24 and an end mark value outside its mask stop the elaboration | 20 |
+| `test_samples` (TC-IA-01) | 23 | 23 |
+| `test_faults` (TC-IA-02) | 23 | 23 |
+| `test_reset` (TC-IA-03) | 23 | 23 |
+| `test_rate` (TC-IA-04) | 23 | 23 |
+| `lint/synth_check.py` (TC-IA-05) | 23 configurations synthesize, `InWidth_g` = 24 and an end mark value outside its mask stop the elaboration | 25 |
+
+The five configurations with little-endian containers (`LittleEndian_g`, IA-FN-06) were added in 2026-12 and run on
+2026-12-02 with GHDL 6.0.0 (mcode) locally: 92 of 92 tests of the testbench passed (the 72 of the other configurations
+included), and their synthesis check passed.
 
 ## 2. Summary
 
@@ -33,6 +37,7 @@ with at most one idle cycle between two SDUs.
 | --- | --- | --- | --- |
 | `InWidth_g` | 8, 16, 32, 64, 128 | all | all; 24 stops the elaboration |
 | `DynamicRange_g` | 2 to 32 | 8, 12, 16, 20, 24, 32 (containers of 1 to 4 bytes) | the same |
+| `LittleEndian_g` | false, true | both; true with containers of 2, 3 and 4 bytes, with and without converter | both |
 | `UserWidth_g` | 1 to 64 | 1, 22 | 1, 22 |
 | `UserLastMask_g`, `UserLastValue_g`, `UserErrorMask_g` | `UserWidth_g` bits | defaults, OpenSPP layout | the same; a value outside its mask stops the elaboration |
 
@@ -45,3 +50,13 @@ changes only the width of the user register and of the mask comparisons.
 | --- | --- |
 | The width converter checks the byte enables of every valid beat in simulation. Its valid came from the process of the SDU control, one delta cycle after the source changed `In_Last` and `In_Keep`; when the source dropped `In_Valid` and `In_Last` after the last beat of an SDU, the converter saw the old valid with the new `In_Last` and the old partial `In_Keep` and stopped the simulation | All inputs of the converter come from the same process, so they change in the same delta cycle |
 | The rate bound of `test_rate` assumed whole beats over all bytes; an SDU whose last beat is partial costs a full beat | The bound sums the beats of every SDU |
+
+## 5. Proof of the checks of the byte order
+
+The checks of the byte order fail on a mutation of the RTL (2026-12-02, on the committed sources, one mutation at a
+time):
+
+| Mutation | Tests | Result |
+| --- | --- | --- |
+| `LittleEndian_g` ignored (always big-endian) | `test_samples` of the five configurations with little-endian containers | 5 of 5 fail |
+| `LittleEndian_g` always applied (always little-endian) | `test_samples` w128_d16_u22 (big-endian) | 1 of 1 fails |

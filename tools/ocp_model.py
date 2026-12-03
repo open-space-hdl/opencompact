@@ -998,13 +998,15 @@ def _first_samples(seq, taken):
 # ------------------------------------------------------------------------------------------------
 # SDU payload of ocp_channel
 # ------------------------------------------------------------------------------------------------
-def sdu_payload(cfg, samples):
-    """Samples in the input order as the byte stream of the SDUs of ocp_channel: a big-endian container of
-    ceil(D/8) bytes per sample, the value in its D least significant bits (two's complement for signed samples)."""
+def sdu_payload(cfg, samples, little_endian=False):
+    """Samples in the input order as the byte stream of the SDUs of ocp_channel: a container of ceil(D/8) bytes per
+    sample, the value in its D least significant bits (two's complement for signed samples); big-endian, or
+    little-endian with little_endian (LittleEndian_g)."""
     d = cfg["large_d"]
     nb = (d + 7) // 8
     mask = (1 << d) - 1
-    return b"".join((s & mask).to_bytes(nb, "big") for s in samples)
+    order = "little" if little_endian else "big"
+    return b"".join((s & mask).to_bytes(nb, order) for s in samples)
 
 
 # ------------------------------------------------------------------------------------------------

@@ -23,9 +23,12 @@ is one container and no converter is instantiated: data, `In_Keep` and `In_Last`
 
 ## 3. Sample extraction
 
-The container is mirrored byte by byte, so that its first byte becomes the most significant one (big-endian, IA-FN-01).
-Bytes with `Out_Be` = '0' (the missing bytes of an incomplete last container) are set to zero before the mirroring
-(IA-ER-01). The sample is the D least significant bits of the result. The extraction is combinational.
+The converter delivers the first byte of a container in bits 7 to 0. With big-endian containers (IA-FN-01) the
+container is mirrored byte by byte, so that its first byte becomes the most significant one; with `LittleEndian_g`
+(IA-FN-06) the bytes stay in place, so that the first byte is the least significant one. Bytes with `Out_Be` = '0'
+(the missing bytes of an incomplete last container) are set to zero before the mirroring (IA-ER-01). The sample is the
+D least significant bits of the result. The extraction is combinational; the byte order is a generic and changes only
+the wiring of the bytes, not the logic.
 
 ## 4. SDU control
 

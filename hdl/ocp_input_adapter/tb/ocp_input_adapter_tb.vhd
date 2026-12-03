@@ -7,7 +7,7 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Testbench of ocp_input_adapter: the source sends SDUs of random samples (big-endian containers of
--- ceil(D/8) bytes) with the user signal of the OpenSPP receive port (22 bits: end mark CPTP User
+-- ceil(D/8) bytes, little-endian with LittleEndian_g) with the user signal of the OpenSPP receive port (22 bits: end mark CPTP User
 -- Application 1 in bits 21:14, faults in bits 12 and 13) or with the default masks (UserWidth_g 1:
 -- every SDU ends an image). A reference model in the source predicts every sample with its image
 -- end and error flags and the events; the sink compares.
@@ -49,6 +49,8 @@ entity ocp_input_adapter_tb is
         runner_cfg     : string;
         InWidth_g      : positive := 128;
         DynamicRange_g : positive := 16;
+        -- Byte order of the containers
+        LittleEndian_g : boolean  := false;
         -- 22: user signal of the OpenSPP receive port; 1: default masks (every SDU ends an image)
         UserWidth_g    : positive := 22;
         -- Back pressure: probability (percent) of an idle cycle of the source and of a stall of the sink
@@ -72,6 +74,24 @@ architecture sim of ocp_input_adapter_tb is
             return spp;
         end if;
         return (others => '0');
+    end function;
+
+    -- Container in the byte order of the SDU: the bytes in the order of the stream from the most significant
+    -- byte of the result on (big-endian: unchanged; little-endian: the bytes reversed). The function is its own
+    -- inverse, so it also turns the bytes of a container in stream order into its value
+    function streamOrder (c : std_logic_vector) return std_logic_vector is
+        variable R_v : std_logic_vector(c'length - 1 downto 0) := c;
+        variable S_v : std_logic_vector(c'length - 1 downto 0);
+    begin
+        if not LittleEndian_g then
+            return R_v;
+        end if;
+
+        for b in 0 to c'length / 8 - 1 loop
+            S_v(8 * b + 7 downto 8 * b) := R_v(c'length - 8 * b - 1 downto c'length - 8 * b - 8);
+        end loop;
+
+        return S_v;
     end function;
 
     constant LastMask_c  : User_t := userConst(22x"3FC000");
@@ -135,6 +155,7 @@ begin
         generic map (
             InWidth_g       => InWidth_g,
             DynamicRange_g  => DynamicRange_g,
+            LittleEndian_g  => LittleEndian_g,
             UserWidth_g     => UserWidth_g,
             UserLastMask_g  => LastMask_c,
             UserLastValue_g => LastValue_c,
@@ -218,13 +239,14 @@ begin
             end if;
             Faulty_v := Fault_v /= NoFault_c;
 
-            -- Samples: random values in big-endian containers (bytes beyond D random as well)
+            -- Samples: random values in containers of the byte order (bytes beyond D random as well); Bytes_v holds
+            -- the bytes of the SDU in stream order from its most significant byte on
             for s in 0 to n - 1 loop
                 Smp_v := std_logic_vector(to_unsigned(random(0, 2 ** minimum(8 * Bytes_c, 30) - 1), 8 * Bytes_c));
                 if 8 * Bytes_c > 30 then
                     Smp_v(8 * Bytes_c - 1 downto 30) := std_logic_vector(to_unsigned(random(0, 3), 8 * Bytes_c - 30));
                 end if;
-                Bytes_v(8 * Bytes_c * (n - s) - 1 downto 8 * Bytes_c * (n - 1 - s)) := Smp_v;
+                Bytes_v(8 * Bytes_c * (n - s) - 1 downto 8 * Bytes_c * (n - 1 - s)) := streamOrder(Smp_v);
             end loop;
 
             -- Reference model
@@ -238,13 +260,15 @@ begin
                 for s in 0 to (NBytes_v + Bytes_c - 1) / Bytes_c - 1 loop
                     Smp_v := Bytes_v(8 * Bytes_c * (n - s) - 1 downto 8 * Bytes_c * (n - 1 - s));
 
-                    -- Missing bytes of an incomplete last container are zero
+                    -- Missing bytes of an incomplete last container are zero (the last bytes in stream order: with
+                    -- little-endian containers the most significant ones)
                     for b in 0 to Bytes_c - 1 loop
                         if s * Bytes_c + b >= NBytes_v then
                             Smp_v(8 * (Bytes_c - 1 - b) + 7 downto 8 * (Bytes_c - 1 - b)) := (others => '0');
                         end if;
                     end loop;
 
+                    Smp_v                       := streamOrder(Smp_v);
                     E_v.Data                    := Smp_v(DynamicRange_g - 1 downto 0);
                     E_v.Last                    := toSl((s + 1) * Bytes_c >= NBytes_v and (Mark_v or Faulty_v));
                     E_v.Error                   := toSl((s + 1) * Bytes_c >= NBytes_v and Faulty_v);

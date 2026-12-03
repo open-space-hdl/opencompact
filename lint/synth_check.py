@@ -45,8 +45,11 @@ def _vunit_config(module):
 _core_tb = _vunit_config("ocp_core")
 
 # The configurations of the testbenches of ocp_input_adapter and ocp_channel (TC-IA-05, TC-CH-05)
-ADAPTER = {"ia_w{}_d{}_u{}".format(w, d, u): (w, d, u) for w, d, u in _vunit_config("ocp_input_adapter").CONFIGS}
-CHANNEL = {"ch_" + n: (ocp_configs.ALL[n],) + v[:3] for n, v in _vunit_config("ocp_channel").CONFIGS.items()}
+ADAPTER = {"ia_w{}_d{}_u{}{}".format(w, d, u, "_le" if le else ""): (w, d, u, le)
+           for w, d, u, le in _vunit_config("ocp_input_adapter").CONFIGS}
+_channel_tb = _vunit_config("ocp_channel")
+CHANNEL = {"ch_" + n: (ocp_configs.ALL[n],) + v[:3] + ({},) for n, v in _channel_tb.CONFIGS.items()}
+CHANNEL.update({"ch_" + n: (ocp_configs.ALL[v[0]],) + v[1:4] + (v[5],) for n, v in _channel_tb.OPTIONS.items()})
 
 # Bounds of the generic ranges that no configuration of the regression reaches: configuration, interface width and
 # further generics of ocp_core. Image dimensions of 65536 with the other dimensions at 1 keep the memories small.
@@ -60,6 +63,10 @@ BOUNDS = {
                             large_d=8, large_p=3, prediction_mode=1, local_sum_type=2), 8, {}),
     "b05_no_speculation": (ocp_configs.ALL["c25_tp_bsq_lossless"], 32, {"Speculation_g": False}),
     "b06_ram_style_block": (ocp_configs.ALL["c01_lossless_bip"], 16, {"RamStyle_g": "block"}),
+    # Image flag of double memory errors without and with the image framing
+    "b09_ecc_image_error": (ocp_configs.ALL["c34_small_bsq_lossless"], 64, {"EccImageError_g": True}),
+    "b10_ecc_image_error_framing": (ocp_configs.ALL["c33_small_bip_stride_block"], 16,
+                                    {"EccImageError_g": True, "UseInLast_g": True}),
 }
 
 # Configurations outside the ranges of the standard: configuration, interface width, further generics and the message
@@ -207,13 +214,14 @@ def main():
                 config, width, extra, message = NEGATIVE[n]
                 results.append(synth(n, config, width, extra, Path(tmp), expect=message))
             elif n in ADAPTER and not in_last:
-                w, d, u = ADAPTER[n]
+                w, d, u, le = ADAPTER[n]
                 masks = {"last_mask": 0x3FC000, "last_value": 0x004000, "error_mask": 0x003000} if u == 22 else {}
-                results.append(synth(n, None, w, None, Path(tmp), text=ocp_wrapper.adapter_wrapper(w, d, u, **masks)))
+                results.append(synth(n, None, w, None, Path(tmp),
+                                     text=ocp_wrapper.adapter_wrapper(w, d, u, little_endian=le, **masks)))
             elif n in CHANNEL and not in_last:
-                config, in_w, out_w, stream_w = CHANNEL[n]
+                config, in_w, out_w, stream_w, options = CHANNEL[n]
                 results.append(synth(n, None, stream_w, None, Path(tmp),
-                                     text=ocp_wrapper.channel_wrapper(config, in_w, out_w, stream_w)))
+                                     text=ocp_wrapper.channel_wrapper(config, in_w, out_w, stream_w, extra=options)))
             elif n in NEGATIVE_TOP and not in_last:
                 make, message = NEGATIVE_TOP[n]
                 results.append(synth(n, None, 0, None, Path(tmp), expect=message, text=make()))

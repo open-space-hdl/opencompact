@@ -25,7 +25,7 @@ package ocp_regs_pkg is
     -----------------------------------------------------------------------------------------------
     -- Identification
     -----------------------------------------------------------------------------------------------
-    constant RegMapId_c : std_logic_vector(31 downto 0) := x"4F435003";
+    constant RegMapId_c : std_logic_vector(31 downto 0) := x"4F435004";
 
     -----------------------------------------------------------------------------------------------
     -- Register addresses (byte addresses)
@@ -48,6 +48,7 @@ package ocp_regs_pkg is
     constant RegSdusDiscarded_c    : natural := 16#04C#;
     constant RegEccCorrected_c     : natural := 16#050#;
     constant RegEccUncorrectable_c : natural := 16#054#;
+    constant RegImagesEcc_c        : natural := 16#058#;
     constant RegControl_c          : natural := 16#060#;
     constant RegStatus_c           : natural := 16#064#;
     constant RegNextX_c            : natural := 16#068#;
@@ -76,6 +77,9 @@ package ocp_regs_pkg is
     constant GenericsOutBytesHi_c       : natural := 13;
     constant GenericsSampleBytesLo_c    : natural := 14;
     constant GenericsSampleBytesHi_c    : natural := 16;
+    constant GenericsEccImageError_c    : natural := 22;
+    constant GenericsCountFraming_c     : natural := 21;
+    constant GenericsLittleEndian_c     : natural := 20;
     constant GenericsRuntimeParams_c    : natural := 19;
     constant GenericsRuntimeConfig_c    : natural := 18;
     constant GenericsSpeculation_c      : natural := 17;
@@ -167,6 +171,9 @@ package ocp_regs_pkg is
     constant EccUncorrectableCountLo_c : natural := 0;
     constant EccUncorrectableCountHi_c : natural := 31;
 
+    constant ImagesEccCountLo_c : natural := 0;
+    constant ImagesEccCountHi_c : natural := 31;
+
     constant ControlCommit_c : natural := 0;
 
     constant StatusCfgError_c   : natural := 1;
@@ -225,6 +232,7 @@ package ocp_regs_pkg is
     constant RegSdusDiscardedReset_c    : std_logic_vector(31 downto 0) := x"00000000";
     constant RegEccCorrectedReset_c     : std_logic_vector(31 downto 0) := x"00000000";
     constant RegEccUncorrectableReset_c : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegImagesEccReset_c        : std_logic_vector(31 downto 0) := x"00000000";
     constant RegControlReset_c          : std_logic_vector(31 downto 0) := x"00000000";
     constant RegStatusReset_c           : std_logic_vector(31 downto 0) := x"00000000";
 

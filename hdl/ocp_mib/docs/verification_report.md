@@ -10,13 +10,21 @@ release; a run with coverage is the functional evidence and the code coverage at
 
 | Test | Configurations | Passed |
 | --- | --- | --- |
-| `test_config` (TC-MB-01, TC-MB-06) | 62 (every configuration of `tools/ocp_configs.py`) | 62 |
-| `test_counters` (TC-MB-02) | 1 | 1 |
-| `test_reset` (TC-MB-03) | 1 | 1 |
+| `test_config` (TC-MB-01, TC-MB-06) | 66 (every configuration of `tools/ocp_configs.py`, and four with the options of the channel) | 66 |
+| `test_counters` (TC-MB-02, TC-MB-11) | 2 (c01; c37 with `EccImageError_g`) | 2 |
+| `test_reset` (TC-MB-03, TC-MB-11) | 2 (c01; c37 with `EccImageError_g`) | 2 |
 | `test_runtime_config` (TC-MB-05, TC-MB-10) | 5 (rc01 to rc05) | 5 |
 | `test_runtime_commit` (TC-MB-07, TC-MB-09) | 6 (rc01 to rc05, rp01 with the runtime parameters) | 6 |
 | `test_runtime_params` (TC-MB-08) | 3 (rp01 to rp03) | 3 |
 | `tools/regmap.py --check`, `tools/ocp_mib_words.py --check` (TC-MB-04) | | up to date |
+
+Register map version 4 (GENERICS.LITTLE_ENDIAN and COUNT_FRAMING, ID 0x4F435004) and the three configurations with
+the options of the channel were added in 2026-12 and run on 2026-12-02 with GHDL 6.0.0 (mcode) locally: 81 of 81
+tests of the testbench passed. A mutation of the RTL that reports either field as '0' fails `test_config` of its
+configuration (c01_le, c06_count). The counter IMAGES_ECC and GENERICS.ECC_IMAGE_ERROR (`EccImageError_g`) were added
+after them and run on 2026-12-02 locally: 84 of 84 tests of the testbench passed. Mutations: ECC_IMAGE_ERROR reported
+as '0' fails `test_config` of c37_eccimg; a counter array without IMAGES_ECC fails `test_counters` of c37_eccimg (and
+the channel test).
 
 ## 2. Summary
 
@@ -68,4 +76,5 @@ The generics of `ocp_mib` are those of the channel; their values come from the 6
 `tools/ocp_configs.py` (every enumeration value of order, coder, fidelity and local sum, D from 2 to 32, the bounds of
 the weight and coder parameters of c38_header_bounds) with the stream widths 128 and the core width 64. The other stream
 and core widths only change the constant GENERICS word (`ocp_channel` verification). `RuntimeConfig_g` is simulated
-with both values: false in the 62 configurations, true in rc01 to rc05.
+with both values: false in the 62 configurations, true in rc01 to rc05. `LittleEndian_g` and `UseEndMark_g` are
+simulated with both values (c01_le, c06_count, r09_le_count).

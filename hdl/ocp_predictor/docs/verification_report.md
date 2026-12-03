@@ -43,6 +43,25 @@ gives the issue conditions of the elaboration function for every M from 1 to min
 `In_M` (rp01: 6674 image starts, rp02: 39698), also in lossless BIP order (c01), where the distance of the local
 differences of the previous sub-frame decides with M < NZ.
 
+The weight update scaling exponent rho(t) + D - Omega takes both ends of its range (TC-PR-43, architecture section 6):
+vmin + D - Omega at t = 0 of every band, vmax + D - Omega in 27 of the 62 configurations, and -6 + D - Omega and
+9 + D - Omega in the runtime parameter sequences of rp01 to rp03. The simulator checks every value against the range
+of the field, so that a range narrowed by one at either end makes the test cases fail:
+
+| Mutation | Test cases | Failed |
+| --- | --- | --- |
+| Lower end + 1 with constant parameters | c01, c19 `test_golden` | 2 of 2 |
+| Upper end - 1 with constant parameters | c01, c19 `test_golden` | 2 of 2 |
+| Lower end -5 instead of -6 with `RuntimeParams_g` | rp01, rp03 `test_runtime` | 2 of 2 |
+| Upper end 8 instead of 9 with `RuntimeParams_g` | rp01, rp03 `test_runtime` | 2 of 2 |
+
+The GHDL netlists (GHDL 6.0.0 synthesis, hierarchical) of the four `ocp_channel` instances of the reference system
+spfi_compress and of c11 equal those of version 1.1.0 without the change in every entity except `ocp_predictor`, after
+the normalisation of the generic hashes and the net numbers (63 to 81 entities per netlist). The netlist of
+`ocp_predictor` has the same number of lines; its pipeline register is narrower by the bits of the field of
+rho(t) + D - Omega (5 instead of 7 bits per pipeline stage: 30, 56, 60 and 64 bits in the four channels, 32 in c11),
+and its memories are equal. The run-time fields of vmin and vmax keep their 5 bits.
+
 Findings:
 
 | Finding | Resolution |
@@ -59,3 +78,5 @@ Findings:
 | Memory error flags were raised for reads in cycles without an item: a stale word with an error (left by the error injection, or an upset) was reported again in the next image (TC-CO-37) | A flag counts only in a cycle in which an item takes the read data |
 | GHDL command of a simulation: VUnit 5.0.0.dev7 appends the generics of a test to the list of the option `ghdl.sim_flags` in place, and configurations added after the option is set share that list, so a simulation would also run with the generics of a configuration started before it. `run.py` sets the option after adding the configurations, so every configuration had its own list; QuestaSim is not affected | `run.py` copies the list per simulation and stops when a GHDL command does not carry exactly the generics of its configuration; all configurations pass with this check |
 | `test_runtime` rc05: the expected input cycles included the tail of the hybrid coder, which the throughput model counts since CO-TP-01 but which the predictor testbench, without an entropy coder, does not have (1604 instead of 1371 cycles) | The predictor testbench uses the throughput model without the coder tail; the expected cycles of rc01 to rc05 equal those of the model before CO-TP-01 |
+| c11 on PolarFire (Libero SoC 2025.2, Synplify Pro) with the error injection into data bits: 81192 LUTs instead of 38695. The field of rho(t) + D - Omega had the integer range -64 to 63; the shifters of the weight increments took that width unless the mapper proved the sign bit constant, which small changes elsewhere in the core decided (the error injection of any memory, or the injection bit positions alone) | The field has the range of its values (architecture section 6): c11 needs 27902 LUTs in synthesis with the error injection inputs in use and 27506 with them tied to '0', with any injection bit positions |
+| With `RuntimeParams_g` the initial value of the fields of vmin and vmax (-16, the left end of -16 to 15) put rho(t) + D - Omega below its range in the first evaluation of the pipeline (bound check of the simulator, rp01 and rp03 `test_runtime`) | The fields have the range -6 to 9 of the interface (5 bits as before) |

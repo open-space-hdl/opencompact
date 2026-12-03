@@ -8,7 +8,8 @@
 ---------------------------------------------------------------------------------------------------
 -- Status interface of an OpenCompact channel: AXI4-Lite slave with the identification, the
 -- generics that define the compressed images and 32-bit saturating counters of the images, the
--- faulty and discarded SDUs and the memory errors; a write to a counter clears it.
+-- faulty and discarded SDUs, the memory errors and (EccImageError_g) the images with a memory error;
+-- a write to a counter clears it.
 --
 -- Documentation: hdl/ocp_mib/docs/specification.md, register map hdl/ocp_mib/docs/register_map.md
 
@@ -36,6 +37,12 @@ entity ocp_mib is
         OutStreamWidth_g       : positive                  := 128;
         OutWidth_g             : positive                  := 8;
         Speculation_g          : boolean                   := true;
+        -- Byte order of the sample containers in the SDUs (false big-endian), image framing by the end
+        -- mark of the SDUs (false: by the sample count of an image)
+        LittleEndian_g         : boolean                   := false;
+        UseEndMark_g           : boolean                   := true;
+        -- Image flag of double memory errors of the core: the counter IMAGES_ECC
+        EccImageError_g        : boolean                   := false;
         -- Image and compressed image
         XSize_g                : positive range 1 to 65536 := 8;
         YSize_g                : positive range 1 to 65536 := 8;
@@ -117,6 +124,8 @@ entity ocp_mib is
         Ev_SduDiscarded    : in    std_logic;
         Ecc_Sec            : in    std_logic;
         Ecc_Ded            : in    std_logic;
+        -- Image with the flag of a double memory error done (EccImageError_g)
+        Ev_ImageEcc        : in    std_logic                     := '0';
         -- Runtime configuration: committed configuration for the core (all five outputs change in the same
         -- clock cycle), the pulse of the core when it takes them, the values the core took for the last
         -- image
@@ -165,9 +174,10 @@ architecture rtl of ocp_mib is
 
     type WordArr_t is array (natural range <>) of Word_t;
 
-    -- Registers ID to BLOCK (index = address / 4) and the counters (from IMAGES_DONE)
+    -- Registers ID to BLOCK (index = address / 4) and the counters (from IMAGES_DONE; IMAGES_ECC only with
+    -- EccImageError_g, otherwise its address is unused)
     constant NumConfig_c   : positive := RegBlock_c / 4 + 1;
-    constant NumCounters_c : positive := 6;
+    constant NumCounters_c : positive := 6 + toInt(EccImageError_g);
     constant FirstCnt_c    : natural  := RegImagesDone_c / 4;
 
     constant Order_c    : natural := encodingOrderCode(EncodingOrder_g);
@@ -227,6 +237,9 @@ architecture rtl of ocp_mib is
         W_v(A_v) := put(W_v(A_v), toInt(Speculation_g), GenericsSpeculation_c, GenericsSpeculation_c);
         W_v(A_v) := put(W_v(A_v), toInt(RuntimeConfig_g), GenericsRuntimeConfig_c, GenericsRuntimeConfig_c);
         W_v(A_v) := put(W_v(A_v), toInt(RuntimeParams_g), GenericsRuntimeParams_c, GenericsRuntimeParams_c);
+        W_v(A_v) := put(W_v(A_v), toInt(LittleEndian_g), GenericsLittleEndian_c, GenericsLittleEndian_c);
+        W_v(A_v) := put(W_v(A_v), toInt(not UseEndMark_g), GenericsCountFraming_c, GenericsCountFraming_c);
+        W_v(A_v) := put(W_v(A_v), toInt(EccImageError_g), GenericsEccImageError_c, GenericsEccImageError_c);
         -- IMAGE_X, IMAGE_Y, IMAGE_Z
         W_v(RegImageX_c / 4) := put(W_v(RegImageX_c / 4), XSize_g, ImageXSizeLo_c, ImageXSizeHi_c);
         W_v(RegImageY_c / 4) := put(W_v(RegImageY_c / 4), YSize_g, ImageYSizeLo_c, ImageYSizeHi_c);
@@ -475,18 +488,20 @@ architecture rtl of ocp_mib is
 begin
 
     p_comb : process (all) is
-        variable v     : TwoProcess_r;
-        variable Ev_v  : std_logic_vector(0 to NumCounters_c - 1);
-        variable Idx_v : natural range 0 to 63;
-        variable W_v   : std_logic_vector(31 downto 0);
+        variable v       : TwoProcess_r;
+        variable EvAll_v : std_logic_vector(0 to 6);
+        variable Ev_v    : std_logic_vector(0 to NumCounters_c - 1);
+        variable Idx_v   : natural range 0 to 63;
+        variable W_v     : std_logic_vector(31 downto 0);
     begin
         v         := r;
         v.RdValid := '0';
 
         -- Counters in the order of the register map: a write clears a counter, an event of the same
         -- cycle counts after the clearing
-        Ev_v  := Ev_ImageDone & Ev_ImageAborted & Ev_SduError & Ev_SduDiscarded & Ecc_Sec & Ecc_Ded;
-        Idx_v := to_integer(unsigned(RbAddr(7 downto 2)));
+        EvAll_v := Ev_ImageDone & Ev_ImageAborted & Ev_SduError & Ev_SduDiscarded & Ecc_Sec & Ecc_Ded & Ev_ImageEcc;
+        Ev_v    := EvAll_v(0 to NumCounters_c - 1);
+        Idx_v   := to_integer(unsigned(RbAddr(7 downto 2)));
 
         for i in 0 to NumCounters_c - 1 loop
             if RbWr = '1' and Idx_v = FirstCnt_c + i then

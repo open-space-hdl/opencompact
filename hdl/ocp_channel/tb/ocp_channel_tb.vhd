@@ -7,11 +7,15 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Testbench of ocp_channel: the source cuts the test image of a configuration (tb/golden/<config>)
--- into SDUs of random length (big-endian containers of ceil(D/8) bytes, user signal of the OpenSPP
--- receive port: end mark CPTP User Application 1, Data Loss Indicator bit 12, buffer error bit 13)
--- and sends them as a byte stream; the sink compares every packet of the output stream with the
--- image compressed by the CNES reference software. The counters are read through the AXI4-Lite
--- slave with the AXI-Lite VVC of UVVM.
+-- into SDUs of random length (containers of ceil(D/8) bytes, big-endian or little-endian with
+-- LittleEndian_g, user signal of the OpenSPP receive port: end mark CPTP User Application 1, Data
+-- Loss Indicator bit 12, buffer error bit 13) and sends them as a byte stream; the sink compares
+-- every packet of the output stream with the image compressed by the CNES reference software. The
+-- counters are read through the AXI4-Lite slave with the AXI-Lite VVC of UVVM.
+--
+-- With UseEndMark_g false (image framing by the sample count) the source cuts the samples of all
+-- images of a job into SDUs regardless of the image boundaries, and the end mark field of the user
+-- signal is random.
 --
 -- * test_golden: images one after the other; every packet equals the reference, IMAGES_DONE counts
 --   them, the other counters stay zero
@@ -20,10 +24,16 @@
 --   missing end mark, faulty SDU and lost end SDU of the same image; every packet, its error flag and
 --   every counter step are checked
 -- * test_ecc: single and double bit errors injected through ErrInj_* into memories of the core
---   are counted in ECC_CORRECTED and ECC_UNCORRECTABLE; the image with a corrected error is correct
+--   are counted in ECC_CORRECTED and ECC_UNCORRECTABLE; the image with a corrected error is correct;
+--   with EccImageError_g the packet of the image with a double error carries Out_Error and the image
+--   counts in IMAGES_ECC and IMAGES_ABORTED
 -- * test_reset: a reset in the middle of an image clears the counters; the packet of that image has begun
 --   and ends without Out_Last, the output carries no beat from the first clock edge of the reset until
 --   the next image, and the next image is correct
+-- * test_count (UseEndMark_g false): faulty SDUs, a short SDU and end mark values in the middle of
+--   an image leave the framing unchanged (every image complete and in place, nothing discarded,
+--   no error flag); a lost SDU shifts the following images until a reset, after which the next
+--   image is correct
 --
 -- Documentation: hdl/ocp_channel/docs/verification_plan.md
 
@@ -79,6 +89,10 @@ entity ocp_channel_tb is
         InStreamWidth_g        : positive := 128;
         OutStreamWidth_g       : positive := 128;
         OutWidth_g             : positive := 64;
+        -- Options of the channel: little-endian containers, image framing by the end mark
+        LittleEndian_g         : boolean  := false;
+        UseEndMark_g           : boolean  := true;
+        EccImageError_g        : boolean  := false;
         -- Configuration
         XSize_g                : positive := 8;
         YSize_g                : positive := 8;
@@ -158,16 +172,22 @@ architecture sim of ocp_channel_tb is
     constant ErrorMask_c : std_logic_vector(21 downto 0) := 22x"003000";
 
     -- Scenario of an image (specification of ocp_channel, section 3); J is the SDU concerned
-    constant Normal_c      : natural  := 0;
-    constant FaultMid_c    : natural  := 1;  -- SDU J < n with the buffer error bit
-    constant FaultEnd_c    : natural  := 2;  -- SDU n with the buffer error bit
-    constant LostMid_c     : natural  := 3;  -- SDU J < n lost, SDU J + 1 with the Data Loss Indicator
-    constant LostEnd_c     : natural  := 4;  -- SDU n lost, SDU 1 of the next image with the Data Loss Indicator
-    constant LengthMid_c   : natural  := 5;  -- SDU J < n one byte short
-    constant EarlyMark_c   : natural  := 6;  -- end mark on SDU J < n
-    constant MissingMark_c : natural  := 7;  -- no end mark on SDU n
-    constant FaultLost_c   : natural  := 8;  -- SDU J < n with the buffer error bit, SDU n lost
-    constant Unchecked_c   : natural  := 9;  -- correct SDUs, the packet is not compared (double bit error)
+    constant Normal_c      : natural := 0;
+    constant FaultMid_c    : natural := 1;  -- SDU J < n with the buffer error bit
+    constant FaultEnd_c    : natural := 2;  -- SDU n with the buffer error bit
+    constant LostMid_c     : natural := 3;  -- SDU J < n lost, SDU J + 1 with the Data Loss Indicator
+    constant LostEnd_c     : natural := 4;  -- SDU n lost, SDU 1 of the next image with the Data Loss Indicator
+    constant LengthMid_c   : natural := 5;  -- SDU J < n one byte short
+    constant EarlyMark_c   : natural := 6;  -- end mark on SDU J < n
+    constant MissingMark_c : natural := 7;  -- no end mark on SDU n
+    constant FaultLost_c   : natural := 8;  -- SDU J < n with the buffer error bit, SDU n lost
+    constant Unchecked_c   : natural := 9;  -- correct SDUs, the packet is not compared (double bit error)
+    -- Image framing by the sample count (UseEndMark_g false): a fault bit on the first SDU that starts in the
+    -- image; the SDU that ends in the image one byte short (the image differs from the reference); the first SDU
+    -- that starts in the image lost (the following images are shifted)
+    constant CntFault_c    : natural  := 10;
+    constant CntShort_c    : natural  := 11;
+    constant CntLost_c     : natural  := 12;
     constant MaxPlan_c     : positive := 20;
 
     type Plan_t is array (1 to MaxPlan_c) of natural;
@@ -175,11 +195,15 @@ architecture sim of ocp_channel_tb is
     -- Expected packets: reference image, reference image with error flag, aborted image after sample n
     -- (tb/golden/<config>/aborted_<n>.bin, error flag), header only (other samples than the reference,
     -- error flag), any (not compared)
-    constant PkGolden_c    : natural  := 0;
-    constant PkGoldenErr_c : natural  := 1;
-    constant PkAborted_c   : natural  := 2;
-    constant PkHeader_c    : natural  := 3;
-    constant PkAny_c       : natural  := 4;
+    constant PkGolden_c    : natural := 0;
+    constant PkGoldenErr_c : natural := 1;
+    constant PkAborted_c   : natural := 2;
+    constant PkHeader_c    : natural := 3;
+    constant PkAny_c       : natural := 4;
+    -- Image framing by the sample count: an image that a lost SDU left incomplete (begins, never ends)
+    constant PkPartial_c   : natural := 5;
+    -- Not compared, with the error flag (a double memory error with EccImageError_g)
+    constant PkAnyErr_c    : natural  := 6;
     constant PkDepth_c     : positive := 64;
 
     type PkArr_t is array (0 to PkDepth_c - 1) of natural;
@@ -282,12 +306,15 @@ architecture sim of ocp_channel_tb is
     signal PkCount   : natural := 0;
     signal PkChecked : natural := 0;
     signal PkDrop    : boolean := false;
+    -- Image framing by the sample count: the last expected packet of the job is incomplete (PkPartial_c)
+    signal PkPartial : boolean := false;
 
     -- Expected counter steps of the source model
     signal ExpDone    : natural := 0;
     signal ExpAborted : natural := 0;
     signal ExpSduErr  : natural := 0;
     signal ExpDisc    : natural := 0;
+    signal ExpEcc     : natural := 0;
     signal EvCount    : natural := 0;
 
     -- Resets of the DUT: the source model starts its counters again
@@ -366,6 +393,9 @@ begin
             OutWidth_g             => OutWidth_g,
             InStreamWidth_g        => InStreamWidth_g,
             OutStreamWidth_g       => OutStreamWidth_g,
+            LittleEndian_g         => LittleEndian_g,
+            UseEndMark_g           => UseEndMark_g,
+            EccImageError_g        => EccImageError_g,
             UserWidth_g            => UserWidth_c,
             UserLastMask_g         => LastMask_c,
             UserLastValue_g        => LastValue_c,
@@ -517,6 +547,7 @@ begin
             chk(RegImagesAborted_c, ExpAborted, msg & ": IMAGES_ABORTED");
             chk(RegSduErrors_c, ExpSduErr, msg & ": SDU_ERRORS");
             chk(RegSdusDiscarded_c, ExpDisc, msg & ": SDUS_DISCARDED");
+            chk(RegImagesEcc_c, ExpEcc, msg & ": IMAGES_ECC");
         end procedure;
 
         -- A register word with value in the field of width bits from bit lo (two's complement for negative values)
@@ -630,7 +661,7 @@ begin
 
         while test_suite loop
             if run("test_golden") then
-                chk(RegId_c, 16#4F435003#, "ID");
+                chk(RegId_c, 16#4F435004#, "ID");
                 job(Images_g, (others => Normal_c));
                 check_value(ExpDone, Images_g, ERROR, "model: images done");
                 chkCounters("correct images");
@@ -663,13 +694,15 @@ begin
                     regRead(AXILITE_VVCT, Axi_c, RegEccCorrected_c, D_v);
                     check_value(unsigned(D_v) > 0, ERROR, "channel " & to_string(Channels_v(i)) & ": ECC_CORRECTED");
                     chk(RegEccUncorrectable_c, 0, "channel " & to_string(Channels_v(i)) & ": ECC_UNCORRECTABLE");
-                    -- Double bit error: counted (the image is not compared)
+                    -- Double bit error: counted (the image is not compared); with EccImageError_g the packet
+                    -- carries Out_Error, the image counts in IMAGES_ECC and IMAGES_ABORTED
                     reset;
                     inject(Channels_v(i), '1');
                     job(1, (others => Unchecked_c));
                     regRead(AXILITE_VVCT, Axi_c, RegEccUncorrectable_c, D_v);
                     check_value(unsigned(D_v) > 0, ERROR,
                                 "channel " & to_string(Channels_v(i)) & ": ECC_UNCORRECTABLE");
+                    chkCounters("channel " & to_string(Channels_v(i)) & ": double bit error");
                 end loop;
 
             elsif run("test_runtime") then
@@ -707,6 +740,38 @@ begin
                 chkActive(1, "after the image after C");
                 chk(RegStatus_c, 0, "after the image after C: nothing pending");
                 chkCounters("runtime configuration");
+
+            elsif run("test_count") then
+                -- Faults, a short SDU and end mark values do not change the framing by the sample count
+                Plan_v    := (others => Normal_c);
+                Plan_v(2) := CntFault_c;
+                Plan_v(3) := CntShort_c;
+                Plan_v(5) := CntFault_c;
+                job(6, Plan_v);
+                check_value(ExpSduErr, 3, ERROR, "model: three faulty SDUs");
+                chkCounters("faults with the framing by the sample count");
+                check_value(EvCount, 0, ERROR, "no framing error event");
+                -- A lost SDU shifts the following images: the complete ones leave, an incomplete one remains
+                Plan_v    := (others => Normal_c);
+                Plan_v(2) := CntLost_c;
+                startJob(4, Plan_v);
+                wait until SrcDone = Job_v for 4 * (Samples_c * 400 + 50000) * ClkPeriod_c;
+                check_value(SrcDone = Job_v, ERROR, "lost SDU: the source ends within its time limit");
+                if PkChecked /= PkCount - toInt(PkPartial) then
+                    wait until PkChecked = PkCount - toInt(PkPartial) for 4 * (Samples_c * 400 + 50000) * ClkPeriod_c;
+                end if;
+                check_value(PkChecked = PkCount - toInt(PkPartial), ERROR, "lost SDU: the complete images leave");
+
+                for i in 1 to 100 loop
+                    syncClk;
+                end loop;
+
+                chkCounters("lost SDU");
+                check_value(EvCount, 0, ERROR, "lost SDU: no framing error event");
+                -- After a reset the images are in place again
+                reset;
+                job(2, (others => Normal_c));
+                chkCounters("after the reset");
 
             elsif run("test_reset") then
                 job(1, (others => Normal_c));
@@ -758,6 +823,7 @@ begin
         variable Pk_v      : natural;
         variable Done_v    : natural;
         variable Aborted_v : natural;
+        variable Ecc_v     : natural := 0;
         variable SduErr_v  : natural;
         variable Disc_v    : natural;
         variable Byte_v    : natural;
@@ -774,9 +840,13 @@ begin
             PkCount                   <= Pk_v;
             if kind = PkGolden_c or kind = PkAny_c then
                 Done_v := Done_v + 1;
-            else
+            elsif kind /= PkPartial_c then
                 Aborted_v := Aborted_v + 1;
             end if;
+            if kind = PkAnyErr_c then
+                Ecc_v := Ecc_v + 1;
+            end if;
+            ExpEcc     <= Ecc_v;
             ExpDone    <= Done_v;
             ExpAborted <= Aborted_v;
         end procedure;
@@ -812,14 +882,15 @@ begin
                 end if;
             elsif Fault_v then
                 SduErr_v := SduErr_v + 1;
-                if not mark then
+                -- Without the end mark every SDU ends its image for the adapter: nothing is discarded
+                if not mark and UseEndMark_g then
                     Discard_v := true;
                 end if;
             end if;
             ExpSduErr <= SduErr_v;
             ExpDisc   <= Disc_v;
 
-            -- Beats: byte k of the SDU in lane k mod Lanes_c; the containers big-endian
+            -- Beats: byte k of the SDU in lane k mod Lanes_c; the containers big-endian or little-endian
             K_v := 0;
 
             while K_v < Bytes_v loop
@@ -832,7 +903,11 @@ begin
                 for l in 0 to Lanes_c - 1 loop
                     Lane_v := K_v + l;
                     if Lane_v < Bytes_v then
-                        B_v                             := Smp_v(Lane_v / Sb_c)(8 * (Sb_c - 1 - Lane_v mod Sb_c) + 7 downto 8 * (Sb_c - 1 - Lane_v mod Sb_c));
+                        if LittleEndian_g then
+                            B_v := Smp_v(Lane_v / Sb_c)(8 * (Lane_v mod Sb_c) + 7 downto 8 * (Lane_v mod Sb_c));
+                        else
+                            B_v := Smp_v(Lane_v / Sb_c)(8 * (Sb_c - 1 - Lane_v mod Sb_c) + 7 downto 8 * (Sb_c - 1 - Lane_v mod Sb_c));
+                        end if;
                         In_Data(8 * l + 7 downto 8 * l) <= B_v;
                         In_Keep(l)                      <= '1';
                     else
@@ -863,6 +938,124 @@ begin
             In_Last  <= '0';
         end procedure;
 
+        -- Image framing by the sample count (UseEndMark_g false): the samples of all images of the job form one
+        -- stream, cut into SDUs of random length regardless of the image boundaries, with the end mark value on one
+        -- SDU in three; the plan of an image applies to one of its SDUs: CntFault_c a fault bit (Data Loss
+        -- Indicator or buffer error) on the first SDU that starts in the image, CntShort_c the first SDU that ends
+        -- in the image one byte short (containers of at least two bytes), CntLost_c the first SDU that starts in the
+        -- image lost
+        procedure countJob is
+            variable Total_v  : natural;
+            variable G_v      : natural;
+            variable Img_v    : positive;
+            variable End_v    : positive;
+            variable PImg_v   : natural;
+            variable PEnd_v   : natural;
+            variable Flt_v    : integer_vector(1 to 4096);
+            variable Short_v  : boolean_vector(1 to 4096);
+            variable Hit_v    : boolean_vector(1 to MaxPlan_c + 1);
+            variable Lost_v   : natural;
+            variable LostAt_v : natural;
+            variable Kept_v   : natural;
+            variable Read_v   : natural;
+        begin
+            Total_v := JobImages * Samples_c;
+            G_v     := 0;
+            NSdu_v  := 0;
+            Lost_v  := 0;
+            Hit_v   := (others => false);
+
+            -- SDUs and the faults of the plan
+            while G_v < Total_v loop
+                NSdu_v := NSdu_v + 1;
+                if random(0, 9) = 0 then
+                    Sizes_v(NSdu_v) := 1;
+                else
+                    Sizes_v(NSdu_v) := minimum(Total_v - G_v, random(1, MaxSdu_g));
+                end if;
+                Img_v  := minimum(G_v / Samples_c + 1, MaxPlan_c + 1);
+                End_v  := minimum((G_v + Sizes_v(NSdu_v) - 1) / Samples_c + 1, MaxPlan_c + 1);
+                PImg_v := Normal_c;
+                PEnd_v := Normal_c;
+                if Img_v <= MaxPlan_c then
+                    PImg_v := JobPlan(Img_v);
+                end if;
+                if End_v <= MaxPlan_c then
+                    PEnd_v := JobPlan(End_v);
+                end if;
+                Flt_v(NSdu_v)   := 0;
+                Short_v(NSdu_v) := false;
+                if PImg_v = CntFault_c and not Hit_v(Img_v) then
+                    Flt_v(NSdu_v) := 1 + Img_v mod 2;
+                    Hit_v(Img_v)  := true;
+                elsif PImg_v = CntLost_c and not Hit_v(Img_v) and Lost_v = 0 then
+                    Lost_v       := NSdu_v;
+                    LostAt_v     := G_v;
+                    Hit_v(Img_v) := true;
+                elsif PEnd_v = CntShort_c and not Hit_v(End_v) and Sb_c > 1 then
+                    Short_v(NSdu_v) := true;
+                    Hit_v(End_v)    := true;
+                end if;
+                G_v := G_v + Sizes_v(NSdu_v);
+            end loop;
+
+            -- Expected packets: the complete images; from the image of a lost SDU on the images are shifted (not
+            -- compared), and the last one stays incomplete unless the lost samples fill whole images
+            Kept_v := Total_v;
+            if Lost_v > 0 then
+                Kept_v := Total_v - Sizes_v(Lost_v);
+            end if;
+
+            for k in 1 to Kept_v / Samples_c loop
+                if Lost_v > 0 and k > LostAt_v / Samples_c then
+                    expect(PkAny_c);
+                elsif k <= MaxPlan_c and JobPlan(k) = CntShort_c and Hit_v(k) then
+                    expect(PkAny_c);
+                elsif k <= MaxPlan_c and JobPlan(k) = Unchecked_c and EccImageError_g then
+                    expect(PkAnyErr_c);
+                elsif k <= MaxPlan_c and JobPlan(k) = Unchecked_c then
+                    expect(PkAny_c);
+                else
+                    expect(PkGolden_c);
+                end if;
+            end loop;
+
+            if Kept_v mod Samples_c /= 0 then
+                expect(PkPartial_c);
+                PkPartial <= true;
+            end if;
+
+            -- SDUs: the samples of the test image, image after image
+            Read_v := 0;
+
+            for s in 1 to NSdu_v loop
+
+                for i in 0 to Sizes_v(s) - 1 loop
+                    if Read_v mod Samples_c = 0 then
+                        if Read_v > 0 then
+                            file_close(Img_f);
+                        end if;
+                        file_open(Img_f, GoldenDir_g & "/image.raw", read_mode);
+                    end if;
+                    Smp_v(i) := (others => '0');
+
+                    for b in 0 to RawBytes_c - 1 loop
+                        readByte(Img_f, Byte_v, Eof_v);
+                        Smp_v(i)(8 * b + 7 downto 8 * b) := std_logic_vector(to_unsigned(Byte_v, 8));
+                    end loop;
+
+                    Read_v := Read_v + 1;
+                end loop;
+
+                if s /= Lost_v then
+                    sdu(Sizes_v(s), random(0, 2) = 0, Flt_v(s) = 1, Flt_v(s) = 2, Short_v(s));
+                end if;
+                exit when Abort_v;
+            end loop;
+
+            file_close(Img_f);
+        end procedure;
+
         variable Plan_v    : natural;
         variable J_v       : natural;
         variable Split_v   : natural;
@@ -880,16 +1073,24 @@ begin
         Discard_v := false;
         DliNext_v := false;
         Pk_v      := PkCount;
+        PkPartial <= false;
         -- A reset cleared the counters of the DUT
         if Resets /= Resets_v then
             Resets_v  := Resets;
             Done_v    := 0;
             Aborted_v := 0;
+            Ecc_v     := 0;
             SduErr_v  := 0;
             Disc_v    := 0;
         end if;
 
+        -- Image framing by the sample count: one stream of samples over all images of the job
+        if not UseEndMark_g then
+            countJob;
+        end if;
+
         for img in 1 to JobImages loop
+            exit when not UseEndMark_g;
             Plan_v := JobPlan(img);
 
             -- SDU lengths: random, a few single-sample SDUs; when the image ends early (faulty SDU J, end
@@ -944,7 +1145,13 @@ begin
                     if not Swallow_v then
                         expect(PkGolden_c);
                     end if;
-                when Unchecked_c => expect(PkAny_c);
+                when Unchecked_c =>
+                    -- A double memory error: with EccImageError_g the image carries the error flag
+                    if EccImageError_g then
+                        expect(PkAnyErr_c);
+                    else
+                        expect(PkAny_c);
+                    end if;
                 when FaultMid_c | FaultLost_c => expect(PkAborted_c, Pos_v);
                 when FaultEnd_c | MissingMark_c => expect(PkGoldenErr_c);
                 when LostMid_c | LostEnd_c | LengthMid_c => expect(PkHeader_c);
@@ -1081,7 +1288,7 @@ begin
                         if Out_Keep(b) = '1' then
                             check_value(not Gap_v, ERROR, "packet " & to_string(Got_v) & ": valid bytes contiguous");
                             Byte_v := to_integer(unsigned(Out_Data(8 * b + 7 downto 8 * b)));
-                            if Kind_v = PkAny_c then
+                            if Kind_v = PkAny_c or Kind_v = PkPartial_c or Kind_v = PkAnyErr_c then
                                 null;
                             elsif Kind_v = PkGolden_c or Kind_v = PkGoldenErr_c or Kind_v = PkAborted_c then
                                 check_value(not Eof_v, ERROR, "packet " & to_string(Got_v) & ": no byte beyond the end");
@@ -1097,6 +1304,10 @@ begin
                         end if;
                     end loop;
 
+                    -- Without the end mark only a double memory error sets the error flag
+                    if Out_Last = '1' and not UseEndMark_g then
+                        check_value(Out_Error, toSl(Kind_v = PkAnyErr_c), ERROR, "packet " & to_string(Got_v) & ": error flag");
+                    end if;
                     if Out_Last = '1' and Kind_v /= PkAny_c then
                         check_value(Out_Error, toSl(Kind_v /= PkGolden_c), ERROR, "packet " & to_string(Got_v) & ": error flag");
                         check_value(Cnt_v mod OutputWordSize_g, 0, ERROR, "packet " & to_string(Got_v) & ": multiple of B bytes");

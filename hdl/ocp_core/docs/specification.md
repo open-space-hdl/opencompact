@@ -19,7 +19,7 @@ set by the generics (section 2.6).
 | CO-IF-01 | The core shall take the samples of an image in the input order (BI or BSQ) on a valid / ready stream of D-bit samples and, with periodic error limit updating, the error limit values on a valid / ready stream of 16-bit values. | 5.4.2 |
 | CO-IF-02 | The core shall output every compressed image as a valid / ready stream of words of `OutWidth_g` bits (8, 16, 32 or 64) in which byte n of a word occupies bits 8n + 7 to 8n (the first byte of the compressed image in bits 7 to 0 of the first word) and the first bit of every byte is its most significant bit, with a marker on the last word of the image and its valid bytes, contiguous from byte 0. | 5.2.1 |
 | CO-IF-03 | The core shall signal corrected single and detected double memory errors of all its memories on `Ecc_Sec` and `Ecc_Ded`. | none |
-| CO-IF-04 | The core shall inject a single or a double bit error into the next word written into the memory selected by `ErrInj_Channel` (channels 0 to 13). | none |
+| CO-IF-04 | The core shall inject a single or a double bit error into the next word written into the memory selected by `ErrInj_Channel` (channels 0 to 13): a single error into a data bit of the SECDED codeword, a double error into two data bits, so that the corrected single error proves the use of the corrected data and the double error falsifies the data read. | none |
 
 ### 2.2 Header generator (CO-1)
 
@@ -47,11 +47,11 @@ set by the generics (section 2.6).
 
 | ID | Requirement | CCSDS |
 | --- | --- | --- |
-| CO-FR-01 | With `UseInLast_g` false the core shall ignore `In_Last` and `In_Error`, compress every NX NY NZ samples as one image and keep `Out_Error` and `Ev_ImageError` at '0'. | none |
+| CO-FR-01 | With `UseInLast_g` false the core shall ignore `In_Last` and `In_Error`, compress every NX NY NZ samples as one image and keep `Ev_ImageError` at '0' and `Out_Error` at '0' (except the flag of double memory errors, CO-EF-01). | none |
 | CO-FR-02 | With `UseInLast_g` true the core shall expect `In_Last` = '1' with the last sample of every image (sample NX NY NZ of the image in the input order) and `In_Last` = '0' with every other sample. | 5.4.2 |
 | CO-FR-03 | When a sample before the last sample of an image comes with `In_Last` = '1', the core shall take it and end the image with it (an aborted image): the compressed image shall be the header of the complete image followed by the body of the samples taken, the `In_Last` sample included, and of the error limit values taken for them, with the end of the image of the selected entropy coder after the codeword of the last sample taken and fill bits up to a multiple of B bytes. The compressed images before it shall not change, and the next sample shall be the first sample of a new image with its own header. | 5.2.2, 5.4.3.3.5.4, 5.4.3.4 |
 | CO-FR-04 | When the last sample of an image comes with `In_Last` = '0', the core shall complete the compressed image, then take and discard every following sample up to and including the next sample with `In_Last` = '1', one per clock cycle; the sample after it shall be the first sample of a new image. | none |
-| CO-FR-05 | `Out_Error` shall be '1' with the last word of a compressed image that was aborted (CO-FR-03), whose last sample came without `In_Last` (CO-FR-04) or that ended with `In_Error` (CO-FR-08), and '0' with every other word. | none |
+| CO-FR-05 | `Out_Error` shall be '1' with the last word of a compressed image that was aborted (CO-FR-03), whose last sample came without `In_Last` (CO-FR-04) or that ended with `In_Error` (CO-FR-08), and '0' with every other word (except the flag of double memory errors, CO-EF-01). | none |
 | CO-FR-06 | The core shall pulse `Ev_ImageError` for one clock cycle for every image with an early or a missing `In_Last` or ended with `In_Error`. | none |
 | CO-FR-07 | After the sample with an early `In_Last` the core shall take no error limit value for three clock cycles, and after a last sample without `In_Last` none until the sample with `In_Last` of CO-FR-04; the next value it takes belongs to the first frame of the next image. | 4.8.2.4 |
 | CO-FR-09 | The bytes of an aborted image shall not depend on the timing of the input and of the output (gaps of the samples, `Out_Ready`) or on the image before it. | none |
@@ -95,6 +95,18 @@ set by the generics (section 2.6).
 | CO-RP-03 | With `RuntimeParams_g` true the core shall output the parameters taken for the last image on `Act_UserData`, `Act_M`, `Act_WeightInterval`, `Act_WeightVmin`, `Act_WeightVmax`, `Act_UnaryLimit`, `Act_InitCountExp`, `Act_RescaleSize`, `Act_AccuInit` and `Act_RefInterval` from the clock cycle after the take until the next image start (after a reset the values of the generics; zero for a parameter not in use). | none |
 | CO-RP-04 | With `RuntimeParams_g` false the core shall take the parameters of CO-RP-01 from the generics and keep the `Act_` outputs of CO-RP-03 at zero; with `RuntimeConfig_g` true its compressed images and its resources shall be those of the runtime configuration without the runtime parameters. | none |
 | CO-RP-05 | The core shall hold the parameters of an image that has started but whose header or coder has not taken them yet in the encoding of their header fields (table 2), and the values that the predictor, the entropy coder and the header generator use shall equal the values taken, for every value of the range of each parameter. | 5.3.2.2, 5.3.3.2, 5.3.4 |
+
+### 2.9 Image flag of double memory errors
+
+| ID | Requirement | CCSDS |
+| --- | --- | --- |
+| CO-EF-01 | With `EccImageError_g` true a detected double memory error (`Ecc_Ded`) shall set `Out_Error` and `Out_EccError` with the last word of the compressed image for which the word with the error was read. | none |
+| CO-EF-02 | A detected double memory error shall not set the flags of CO-EF-01 with the last word of an image whose last word was taken before the clock cycle of the `Ecc_Ded` pulse, nor of an image whose first sample (or first error limit value) is accepted after that clock cycle. | none |
+| CO-EF-03 | `Out_EccError` shall be '0' with every word that does not carry the flag of CO-EF-01, and with `EccImageError_g` false with every word; with `EccImageError_g` false `Out_Error` shall not depend on memory errors. | none |
+
+Between the bounds of CO-EF-02 the core flags every image that is in the core when the error is detected: the memory
+error belongs to one item of one of them, which the core does not track through its pipeline. In a stream of images
+these are the image of the item and the images before and after it whose processing overlaps it.
 
 Table 1: consumption of the runtime parameters. Every parameter is a header field, so each of them is held until the
 header of its image is output, up to 16 images after its image start (the depth of the configuration queue).
@@ -144,6 +156,7 @@ predictor or the entropy coders use are described in their specifications. Gener
 | `OutWidth_g` | 8 | 8, 16, 32, 64 | Width of the compressed image interface in bits |
 | `Speculation_g` | true | | Speculative weight loop of the predictor where it applies (PR-TP-02); the stride order of the predictor (PR-TP-03) is always used where it applies |
 | `UseInLast_g` | false | | Image framing with `In_Last`, `Out_Error` and `Ev_ImageError` (CO-4) |
+| `EccImageError_g` | false | | Image flag of double memory errors on `Out_Error` and `Out_EccError` (section 2.9) |
 | `RuntimeConfig_g` | false | | Image dimensions and band-independent error limit values from the configuration inputs (section 2.6); `XSize_g`, `YSize_g` and `ZSize_g` are then the maxima, for which the memories and counters are sized |
 | `RuntimeParams_g` | false | true only with `RuntimeConfig_g` true (CO-CF-05) | User-defined data, M, the weight update parameters and the entropy coder parameters from the configuration inputs (section 2.8); `SubFrameDepth_g`, `RescaleCounterSize_g` and `RefInterval_g` are then the maxima, the other parameter generics the values after a reset |
 
@@ -176,5 +189,6 @@ the same names.
 | The last codeword of the body is never empty | The bit packer marks the last word when it outputs the bits of the last codeword |
 | With `UseInLast_g` true, `In_Last` accompanies the last sample of every image | Otherwise every image is flagged with `Out_Error` and the samples up to the next `In_Last` are discarded (CO-FR-04) |
 | A source that learns only at the end of a group of samples that the group is faulty (for example a packet with a memory error) sets `In_Last` and `In_Error` with its last sample | The image ends there and is flagged even when its sample count is complete (CO-FR-08) |
+| With `EccImageError_g`, the system discards the images with `Out_Error`; a flagged image without a framing error is complete and may be correct | A double memory error may falsify the image whose item read the word; the core flags every image in the core at that time (section 2.9) |
 | A source of error limit values that delivers them ahead of the request drops the remaining values of an aborted image within two clock cycles of `Ev_ImageError` and continues with the values of the next image | The core takes no value for three clock cycles after an early `In_Last` and then the values of the next image (CO-FR-07) |
 | With `RuntimeConfig_g`, the configuration inputs hold values in their ranges (CO-RC-01, CO-RC-02; NX = 1 only with reduced prediction and column-oriented local sums) and all five change in the same clock cycle; `ocp_mib` checks the values before they reach the core and changes them together | The core takes a value outside its range as the nearest valid value (CO-RC-07), and a simulation assertion of severity warning reports it; inputs that change in different clock cycles around an image start can give the image a mix of previous and new values |

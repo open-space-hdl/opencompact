@@ -30,8 +30,15 @@ OUT = ROOT / "tools" / "ocp_mib_words.json"
 CONFIG_REGISTERS = ["ID", "GENERICS", "IMAGE_X", "IMAGE_Y", "IMAGE_Z", "SAMPLES", "ORDER", "CODER", "PREDICTOR",
                     "WEIGHTS", "ADAPTIVE", "BLOCK"]
 
-# Channel generics besides those of ocp_core (the widths of the channel testbench)
-CHANNEL = {"InStreamWidth_g": 128, "OutStreamWidth_g": 128, "OutWidth_g": 64, "Speculation_g": True}
+# Channel generics besides those of ocp_core (the widths of the channel testbench, the default options)
+CHANNEL = {"InStreamWidth_g": 128, "OutStreamWidth_g": 128, "OutWidth_g": 64, "Speculation_g": True,
+           "LittleEndian_g": False, "UseEndMark_g": True, "EccImageError_g": False}
+
+# Configurations that are also listed with options of the channel (name suffix: generics)
+OPTIONS = {"c01_lossless_bip": {"_le": {"LittleEndian_g": True}},
+           "c06_near_both_block": {"_count": {"UseEndMark_g": False}},
+           "r09_random": {"_le_count": {"LittleEndian_g": True, "UseEndMark_g": False}},
+           "c37_block_d32_custom": {"_eccimg": {"EccImageError_g": True}}}
 
 
 def fields():
@@ -59,7 +66,9 @@ def field_values(g):
         "GENERICS": {"IN_STREAM_BYTES": g["InStreamWidth_g"] // 8, "OUT_STREAM_BYTES": g["OutStreamWidth_g"] // 8,
                      "OUT_BYTES": g["OutWidth_g"] // 8, "SAMPLE_BYTES": (g["DynamicRange_g"] + 7) // 8,
                      "SPECULATION": int(g["Speculation_g"]), "RUNTIME_CONFIG": int(g.get("RuntimeConfig_g", False)),
-                     "RUNTIME_PARAMS": int(g.get("RuntimeParams_g", False))},
+                     "RUNTIME_PARAMS": int(g.get("RuntimeParams_g", False)),
+                     "LITTLE_ENDIAN": int(g["LittleEndian_g"]), "COUNT_FRAMING": int(not g["UseEndMark_g"]),
+                     "ECC_IMAGE_ERROR": int(g["EccImageError_g"])},
         "IMAGE_X": {"SIZE": g["XSize_g"]},
         "IMAGE_Y": {"SIZE": g["YSize_g"]},
         "IMAGE_Z": {"SIZE": g["ZSize_g"]},
@@ -119,7 +128,8 @@ def channel_generics(c):
 
 
 def table():
-    keep = ["InStreamWidth_g", "OutStreamWidth_g", "OutWidth_g", "Speculation_g", "XSize_g", "YSize_g", "ZSize_g",
+    keep = ["InStreamWidth_g", "OutStreamWidth_g", "OutWidth_g", "Speculation_g", "LittleEndian_g", "UseEndMark_g",
+            "EccImageError_g", "XSize_g", "YSize_g", "ZSize_g",
             "DynamicRange_g", "SignedSamples_g", "UserData_g", "EncodingOrder_g", "SubFrameDepth_g",
             "OutputWordSize_g", "EntropyCoder_g", "Fidelity_g", "SupTableCount_g", "PredictionBands_g",
             "PredictionMode_g", "LocalSum_g", "RegisterSize_g", "SampleRepResolution_g", "PeriodicUpdate_g",
@@ -130,11 +140,14 @@ def table():
             "AbsErrorLimits_g", "RelBandDependent_g", "RelBitDepth_g", "RelErrorLimits_g", "HybridAccuInit_g",
             "HybridAccuInitHigh_g", "RuntimeConfig_g", "RuntimeParams_g"]
     out = {}
-    configs = [(name, c, False, False) for name, c in ocp_configs.ALL.items()]
-    configs += [(name, c, True, False) for name, c in ocp_configs.RUNTIME.items()]
-    configs += [(name, c, True, True) for name, c in ocp_configs.RUNTIME_PARAMS.items()]
-    for name, c, runtime, params in configs:
+    configs = [(name, c, False, False, {}) for name, c in ocp_configs.ALL.items()]
+    configs += [(name + suffix, ocp_configs.ALL[name], False, False, opts) for name, variants in OPTIONS.items()
+                for suffix, opts in variants.items()]
+    configs += [(name, c, True, False, {}) for name, c in ocp_configs.RUNTIME.items()]
+    configs += [(name, c, True, True, {}) for name, c in ocp_configs.RUNTIME_PARAMS.items()]
+    for name, c, runtime, params, opts in configs:
         g = channel_generics(c)
+        g.update(opts)
         g["RuntimeConfig_g"] = runtime
         g["RuntimeParams_g"] = params
         out[name] = {"generics": {k: g[k] for k in keep},

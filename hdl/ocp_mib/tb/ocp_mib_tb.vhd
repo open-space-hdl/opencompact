@@ -73,6 +73,9 @@ entity ocp_mib_tb is
         OutStreamWidth_g       : positive := 128;
         OutWidth_g             : positive := 64;
         Speculation_g          : boolean  := true;
+        LittleEndian_g         : boolean  := false;
+        UseEndMark_g           : boolean  := true;
+        EccImageError_g        : boolean  := false;
         XSize_g                : positive := 8;
         YSize_g                : positive := 8;
         ZSize_g                : positive := 4;
@@ -127,17 +130,17 @@ architecture sim of ocp_mib_tb is
     constant ClkPeriod_c : time    := 10 ns;
     constant Axi_c       : natural := 0;
 
-    -- Counter registers in the order of the event inputs
-    constant NumCnt_c : positive := 6;
+    -- Counter registers in the order of the event inputs; IMAGES_ECC (input 6) only with EccImageError_g
+    constant NumCnt_c : positive := 6 + toInt(EccImageError_g);
 
-    type CntAddr_t is array (0 to NumCnt_c - 1) of natural;
+    type CntAddr_t is array (0 to 6) of natural;
 
     constant CntAddr_c : CntAddr_t := (RegImagesDone_c, RegImagesAborted_c, RegSduErrors_c, RegSdusDiscarded_c,
-                                       RegEccCorrected_c, RegEccUncorrectable_c);
+                                       RegEccCorrected_c, RegEccUncorrectable_c, RegImagesEcc_c);
 
-    signal Clk     : std_logic                           := '0';
-    signal Rst     : std_logic                           := '1';
-    signal Ev      : std_logic_vector(0 to NumCnt_c - 1) := (others => '0');
+    signal Clk     : std_logic                := '0';
+    signal Rst     : std_logic                := '1';
+    signal Ev      : std_logic_vector(0 to 6) := (others => '0');
     signal ArAddr  : std_logic_vector(7 downto 0);
     signal ArValid : std_logic;
     signal ArReady : std_logic;
@@ -296,6 +299,9 @@ begin
             OutStreamWidth_g       => OutStreamWidth_g,
             OutWidth_g             => OutWidth_g,
             Speculation_g          => Speculation_g,
+            LittleEndian_g         => LittleEndian_g,
+            UseEndMark_g           => UseEndMark_g,
+            EccImageError_g        => EccImageError_g,
             XSize_g                => XSize_g,
             YSize_g                => YSize_g,
             ZSize_g                => ZSize_g,
@@ -367,6 +373,7 @@ begin
             Ev_SduDiscarded    => Ev(3),
             Ecc_Sec            => Ev(4),
             Ecc_Ded            => Ev(5),
+            Ev_ImageEcc        => Ev(6),
             Cfg_XSize          => Cfg_XSize,
             Cfg_YSize          => Cfg_YSize,
             Cfg_ZSize          => Cfg_ZSize,
@@ -860,6 +867,13 @@ begin
                 Exp_v := (others => 0);
                 chkCounters("all cleared");
 
+                -- Without EccImageError_g the input of IMAGES_ECC counts nothing and its address reads zero
+                if not EccImageError_g then
+                    pulses(6, 7, 0);
+                    chk(RegImagesEcc_c, x"00000000", "IMAGES_ECC without EccImageError_g");
+                    chkCounters("the other counters after pulses on the input of IMAGES_ECC");
+                end if;
+
             elsif run("test_runtime_config") then
                 Words_v := parseIntVec(ExpWords_g);
                 Lim_v   := std_logic_vector(to_signed(ExpLimits_g, 32));
@@ -1043,8 +1057,8 @@ begin
 
             elsif run("test_runtime_params") then
                 Words_v := parseIntVec(ExpWords_g);
-                -- The ID of version 3 and GENERICS.RUNTIME_PARAMS (MB-RP-03)
-                chk(RegId_c, x"4F435003", "ID: register map version 3");
+                -- The ID of version 4 (MB-ID-01) and GENERICS.RUNTIME_PARAMS (MB-RP-03)
+                chk(RegId_c, x"4F435004", "ID: register map version 4");
                 check_value(word(1)(GenericsRuntimeParams_c), '1', ERROR, "GENERICS.RUNTIME_PARAMS in the file");
                 chk(RegGenerics_c, word(1), "GENERICS");
 
@@ -1105,6 +1119,11 @@ begin
                 tryPar(withPar(withPar(Base_v, 3, 10), 4, 10), false, "vmin 10");
                 tryPar(withPar(withPar(Base_v, 3, 2), 4, 1), false, "vmax below vmin");
                 tryPar(withPar(withPar(Base_v, 3, -6), 4, 10), false, "vmax 10");
+                -- The ends of the 5-bit fields: -16 and 15
+                tryPar(withPar(withPar(Base_v, 3, -16), 4, 0), false, "vmin -16");
+                tryPar(withPar(withPar(Base_v, 3, 15), 4, 15), false, "vmin 15");
+                tryPar(withPar(withPar(Base_v, 3, -6), 4, 15), false, "vmax 15");
+                tryPar(withPar(withPar(Base_v, 3, -6), 4, -16), false, "vmax -16");
                 tryPar(withPar(Base_v, 2, 4), true, "log2 t_inc 4");
                 tryPar(withPar(Base_v, 2, 11), true, "log2 t_inc 11");
                 tryPar(withPar(Base_v, 2, 3), false, "log2 t_inc 3");

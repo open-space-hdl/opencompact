@@ -14,7 +14,14 @@
 -- * test_golden: several images one after the other (throughput against the model)
 -- * test_ecc: a single and a double bit error injected into every memory of the configuration; a
 --   corrected error leaves the compressed image unchanged, a detected double error is signalled,
---   and after a reset the next image is correct
+--   and after a reset the next image is correct. With EccImageError_g the image with the double
+--   error carries Out_Error and Out_EccError, and the next image, without a reset, is correct and
+--   not flagged
+-- * test_ecc_flags (EccImageError_g): double bit errors injected into every memory at different
+--   positions of a sequence of images back to back; every image that does not equal the reference
+--   is flagged, every flagged image was in the core at a double error (between the acceptance of its
+--   first sample and its last word), and at every double error one of the images in the core is
+--   flagged
 -- * test_reset: resets at random times of an image (header, body, tail), each followed by a
 --   correct image
 -- * test_framing (UseInLast_g): images whose In_Last comes early (aborted: the compressed image of
@@ -107,6 +114,8 @@ entity ocp_core_tb is
         -- aborted images of tb/golden/<config>/aborted_<n>.bin (test_framing)
         UseInLast_g            : boolean  := false;
         HeaderBytes_g          : natural  := 0;
+        -- Image flag of double memory errors (test_ecc, test_ecc_flags)
+        EccImageError_g        : boolean  := false;
         AbortPos_g             : string   := "0";
         -- Runtime configuration: image list tb/golden/<config>/<RtList_g>.txt (runtime or range) and
         -- its number of images (ExpStarts_g: the first sample of every image, taken with its
@@ -369,6 +378,7 @@ architecture sim of ocp_core_tb is
     signal Out_Keep       : std_logic_vector(OutWidth_g / 8 - 1 downto 0);
     signal Out_Last       : std_logic;
     signal Out_Error      : std_logic;
+    signal Out_EccError   : std_logic;
     signal Ecc_Sec        : std_logic;
     signal Ecc_Ded        : std_logic;
     signal Ev_ImageError  : std_logic;
@@ -458,6 +468,25 @@ architecture sim of ocp_core_tb is
     -- Cycles of the last complete job (test_reset)
     signal JobCycles : natural := 0;
 
+    -- Double memory errors (test_ecc, test_ecc_flags): the flag that the sink expects on the last word of every
+    -- image of the job (none, the flag of EccImageError_g, or recorded for the check after the job); clock cycle
+    -- (rising edge of Clk since the start) of every Ecc_Ded pulse of the job; per image of a recorded job the
+    -- flags, whether its bytes differ from the reference, and the cycle of its last word
+    constant EccNone_c   : natural  := 0;
+    constant EccImage_c  : natural  := 1;
+    constant EccRecord_c : natural  := 2;
+    constant MaxRec_c    : positive := 64;
+
+    type BoolArr_t is array (natural range <>) of boolean;
+
+    signal JobEcc  : natural                     := EccNone_c;
+    signal Cycle   : natural                     := 0;
+    signal DedCyc  : NatArr_t(0 to MaxRec_c - 1) := (others => 0);
+    signal ImgFlag : BoolArr_t(1 to MaxRec_c)    := (others => false);
+    signal ImgEcc  : BoolArr_t(1 to MaxRec_c)    := (others => false);
+    signal ImgDiff : BoolArr_t(1 to MaxRec_c)    := (others => false);
+    signal ImgEnd  : NatArr_t(1 to MaxRec_c)     := (others => 0);
+
 begin
 
     -----------------------------------------------------------------------------------------------
@@ -520,6 +549,7 @@ begin
             RestrictedCodes_g      => RestrictedCodes_g,
             RefInterval_g          => RefInterval_g,
             UseInLast_g            => UseInLast_g,
+            EccImageError_g        => EccImageError_g,
             RuntimeConfig_g        => RuntimeConfig_g,
             RuntimeParams_g        => RuntimeParams_g,
             OutWidth_g             => OutWidth_g
@@ -541,6 +571,7 @@ begin
             Out_Keep           => Out_Keep,
             Out_Last           => Out_Last,
             Out_Error          => Out_Error,
+            Out_EccError       => Out_EccError,
             Ecc_Sec            => Ecc_Sec,
             Ecc_Ded            => Ecc_Ded,
             Ev_ImageError      => Ev_ImageError,
@@ -602,12 +633,17 @@ begin
         end procedure;
 
         -- Starts a job of the source and the sink
-        procedure start (images : positive; compare : boolean; plan : Plan_t := NormalPlan_c) is
+        procedure start (
+            images  : positive;
+            compare : boolean;
+            plan    : Plan_t  := NormalPlan_c;
+            ecc     : natural := EccNone_c) is
         begin
             Job_v      := Job_v + 1;
             JobImages  <= images;
             JobCompare <= compare;
             JobPlan    <= plan;
+            JobEcc     <= ecc;
             JobStart   <= Job_v;
             wait until rising_edge(Clk);
         end procedure;
@@ -623,11 +659,63 @@ begin
         end procedure;
 
         -- Runs a job to its end
-        procedure job (images : positive; compare : boolean; plan : Plan_t := NormalPlan_c) is
+        procedure job (
+            images  : positive;
+            compare : boolean;
+            plan    : Plan_t  := NormalPlan_c;
+            ecc     : natural := EccNone_c) is
         begin
-            start(images, compare, plan);
+            start(images, compare, plan, ecc);
             waitSink;
             wait until rising_edge(Clk);
+        end procedure;
+
+        -- After a recorded job (test_ecc_flags): an image whose bytes differ from the reference carries the flag,
+        -- a flagged image was in the core at a double error (first sample accepted at or before it, last word at
+        -- or after it), and at every double error one of the images in the core carries the flag. Out_EccError
+        -- equals Out_Error (the images have no framing error)
+        procedure checkEccFlags (images : positive) is
+            variable InCore_v  : boolean;
+            variable Flagged_v : boolean;
+            variable Count_v   : natural := 0;
+        begin
+            check_value(DedCount > 0, ERROR, "at least one double error in the sequence");
+
+            for img in 1 to images loop
+                check_value(ImgEcc(img), ImgFlag(img), ERROR, "image " & to_string(img) & ": Out_EccError equals Out_Error");
+                if ImgDiff(img) then
+                    check_value(ImgFlag(img), ERROR, "image " & to_string(img) & ": differs from the reference and is flagged");
+                end if;
+                InCore_v := false;
+
+                for d in 0 to minimum(DedCount, MaxRec_c) - 1 loop
+                    if StartCyc(img - 1) <= DedCyc(d) and DedCyc(d) <= ImgEnd(img) then
+                        InCore_v := true;
+                    end if;
+                end loop;
+
+                if ImgFlag(img) then
+                    Count_v := Count_v + 1;
+                    check_value(InCore_v, ERROR, "image " & to_string(img) & ": flagged and in the core at a double error");
+                end if;
+                log(ID_SEQUENCER, "image " & to_string(img) & ": cycles " & to_string(StartCyc(img - 1)) & " to " &
+                    to_string(ImgEnd(img)) & ", flag " & to_string(ImgFlag(img)) & ", differs " & to_string(ImgDiff(img)));
+            end loop;
+
+            for d in 0 to minimum(DedCount, MaxRec_c) - 1 loop
+                Flagged_v := false;
+
+                for img in 1 to images loop
+                    if StartCyc(img - 1) <= DedCyc(d) and DedCyc(d) <= ImgEnd(img) and ImgFlag(img) then
+                        Flagged_v := true;
+                    end if;
+                end loop;
+
+                check_value(Flagged_v, ERROR, "double error in cycle " & to_string(DedCyc(d)) & ": an image in the core is flagged");
+            end loop;
+
+            log(ID_SEQUENCER, to_string(DedCount) & " double errors, " & to_string(Count_v) & " of " & to_string(images) &
+                " images flagged");
         end procedure;
 
         -- After the end of a job: no further output
@@ -720,17 +808,49 @@ begin
                     check_value(SecCount > 0, ERROR, "channel " & to_string(Channels_v(i)) & ": corrected error");
                     check_value(DedCount, 0, ERROR, "channel " & to_string(Channels_v(i)) & ": no double error");
 
-                    -- Double bit error: detected; the compressed image is not compared
+                    -- Double bit error: detected; the compressed image is not compared. With EccImageError_g it
+                    -- carries the flag, and the next image, without a reset, is correct and not flagged
                     reset;
                     inject(Channels_v(i), '1');
-                    job(1, false);
+                    job(1, false, NormalPlan_c, EccImage_c);
                     check_value(DedCount > 0, ERROR, "channel " & to_string(Channels_v(i)) & ": detected error");
+                    if EccImageError_g then
+                        job(1, true);
+                        check_value(DedCount, 0, ERROR, "channel " & to_string(Channels_v(i)) &
+                                    ": no double error in the next image");
+                    end if;
                 end loop;
 
                 -- After a reset the next image is correct
                 reset;
                 job(1, true);
                 check_value(SecCount + DedCount, 0, ERROR, "no memory error after the injections");
+                checkIdle;
+
+            elsif run("test_ecc_flags") then
+                Channels_v                 := (others => 0);
+                NCh_v                      := parseIntVec(EccChannels_g)'length;
+                Channels_v(0 to NCh_v - 1) := parseIntVec(EccChannels_g);
+                reset;
+                -- Eight images back to back; a double error into memory i at the start, in the middle or at the end
+                -- of image 2 + i (the images 2 to 7), so that it hits one image or two images in the core
+                start(8, true, NormalPlan_c, EccRecord_c);
+
+                for i in 0 to NCh_v - 1 loop
+                    Wait_v := (1 + i mod 6) * Samples_c + ((i mod 3) * (Samples_c - 1)) / 2;
+                    if RateCount < Wait_v then
+                        wait until RateCount >= Wait_v;
+                    end if;
+                    inject(Channels_v(i), '1');
+                end loop;
+
+                waitSink;
+                wait until rising_edge(Clk);
+                checkEccFlags(8);
+                -- After a reset the next image is correct and not flagged
+                reset;
+                job(1, true);
+                check_value(DedCount, 0, ERROR, "no double error after the reset");
                 checkIdle;
 
             elsif run("test_reset") then
@@ -1252,6 +1372,7 @@ begin
             RateCount <= Count_v;
         end if;
         Cycle_v := Cycle_v + 1;
+        Cycle   <= Cycle_v;
     end process;
 
     -- Watchdog: while a job runs, a sample, an error limit value or a word is transferred at least every
@@ -1290,6 +1411,9 @@ begin
                 SecCount <= SecCount + 1;
             end if;
             if Ecc_Ded = '1' then
+                if DedCount < MaxRec_c then
+                    DedCyc(DedCount) <= Cycle;
+                end if;
                 DedCount <= DedCount + 1;
             end if;
             if Ev_ImageError = '1' then
@@ -1353,11 +1477,15 @@ begin
         variable Abort_v : boolean;
         variable Plan_v  : Plan_r;
         variable Byte_v  : natural;
+        variable Diff_v  : boolean;
+        variable Soft_v  : boolean;
 
         file Ref_f : ByteFile_t;
     begin
         wait on JobStart;
         Abort_v := false;
+        -- A recorded job compares without alerts: a double error may falsify an image
+        Soft_v := JobEcc = EccRecord_c;
 
         for img in 1 to JobImages loop
             Plan_v := planOf(JobPlan, img);
@@ -1367,7 +1495,8 @@ begin
             else
                 file_open(Ref_f, refFile(img), read_mode);
             end if;
-            Cnt_v := 0;
+            Cnt_v  := 0;
+            Diff_v := false;
             readByte(Ref_f, Exp_v, Eof_v);
 
             loop
@@ -1393,6 +1522,8 @@ begin
                 if Out_Last = '0' then
                     check_value(Out_Error, '0', ERROR,
                                 "image " & to_string(img) & " byte " & to_string(Cnt_v) & ": no error flag");
+                    check_value(Out_EccError, '0', ERROR,
+                                "image " & to_string(img) & " byte " & to_string(Cnt_v) & ": no memory error flag");
                 end if;
 
                 if JobCompare then
@@ -1403,10 +1534,14 @@ begin
                             check_value(not Gap_v, ERROR,
                                         "image " & to_string(img) & " byte " & to_string(Cnt_v) &
                                         ": valid bytes contiguous from byte 0");
-                            check_value(not Eof_v, ERROR, "image " & to_string(img) & ": no byte beyond the end");
                             Byte_v := to_integer(unsigned(Out_Data(8 * b + 7 downto 8 * b)));
-                            check_value(Byte_v, Exp_v, ERROR, "image " & to_string(img) & " byte " & to_string(Cnt_v));
-                            Cnt_v  := Cnt_v + 1;
+                            if Soft_v then
+                                Diff_v := Diff_v or Eof_v or Byte_v /= Exp_v;
+                            else
+                                check_value(not Eof_v, ERROR, "image " & to_string(img) & ": no byte beyond the end");
+                                check_value(Byte_v, Exp_v, ERROR, "image " & to_string(img) & " byte " & to_string(Cnt_v));
+                            end if;
+                            Cnt_v := Cnt_v + 1;
                             readByte(Ref_f, Exp_v, Eof_v);
                         else
                             check_value(Out_Last, '1', ERROR,
@@ -1416,8 +1551,12 @@ begin
                         end if;
                     end loop;
 
-                    check_value(Out_Last, toSl(Eof_v), ERROR,
-                                "image " & to_string(img) & " byte " & to_string(Cnt_v) & ": last flag");
+                    if Soft_v then
+                        Diff_v := Diff_v or Out_Last /= toSl(Eof_v);
+                    else
+                        check_value(Out_Last, toSl(Eof_v), ERROR,
+                                    "image " & to_string(img) & " byte " & to_string(Cnt_v) & ": last flag");
+                    end if;
                 end if;
 
                 exit when Out_Last = '1';
@@ -1426,9 +1565,22 @@ begin
             file_close(Ref_f);
             exit when Abort_v;
 
-            -- Error flag on the last word; size and header of an aborted image
-            check_value(Out_Error, toSl(UseInLast_g and isFaulty(Plan_v.Kind)), ERROR,
-                        "image " & to_string(img) & ": error flag on the last word");
+            -- Error flag on the last word (framing error, or with EccImageError_g a double memory error); size and
+            -- header of an aborted image
+            if JobEcc = EccRecord_c then
+                if img <= MaxRec_c then
+                    ImgFlag(img) <= Out_Error = '1';
+                    ImgEcc(img)  <= Out_EccError = '1';
+                    ImgDiff(img) <= Diff_v;
+                    ImgEnd(img)  <= Cycle;
+                end if;
+            else
+                check_value(Out_Error, toSl((UseInLast_g and isFaulty(Plan_v.Kind)) or
+                                            (EccImageError_g and JobEcc = EccImage_c)), ERROR,
+                            "image " & to_string(img) & ": error flag on the last word");
+                check_value(Out_EccError, toSl(EccImageError_g and JobEcc = EccImage_c), ERROR,
+                            "image " & to_string(img) & ": memory error flag on the last word");
+            end if;
             if JobCompare and MaxBytes_g > 0 then
                 check_value(Cnt_v <= MaxBytes_g, ERROR,
                             "image " & to_string(img) & ": " & to_string(Cnt_v) & " bytes, at most " &

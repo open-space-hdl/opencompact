@@ -8,6 +8,66 @@ testbenches or the interfaces is a patch release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
+Options for the integration of the channel and the core, each verified by simulation (TRL 3): little-endian sample
+containers, the image framing by the sample count, and the image flag of double memory errors; the error injection
+flips data bits; a configuration with 512 bands in the tests of every release. The weight update scaling exponent of
+the predictor has the range of its values (c11 on PolarFire: 27902 instead of 38695 LUTs). With the default generics
+the four configurations of the reference system spfi_compress keep the memories of 1.0.0, and their registers differ
+only in that field (verification reports of `ocp_core`, TC-CO-68, and `ocp_predictor`, TC-PR-43).
+
+### Added
+
+- Little-endian sample containers: generic `LittleEndian_g` (default false) of `ocp_input_adapter` and `ocp_channel`
+  for sources that deliver the samples least significant byte first (requirement IA-FN-06); `sdu_payload` of
+  `tools/ocp_model.py` with the argument `little_endian`.
+- Image framing by the sample count in `ocp_channel`: generic `UseEndMark_g` (default true); with false every image
+  ends after its NX NY NZ samples, the SDUs need no end mark and may cross the image boundaries, nothing is discarded,
+  and faulty SDUs are counted without changing the framing (requirement CH-FN-04, user guide section 4.3). It replaces
+  the assembly of the blocks of the channel that the user guide described for such sources.
+- Image flag of double memory errors: generic `EccImageError_g` (default false) of `ocp_core` and `ocp_channel`; with
+  true a detected double error sets `Out_Error` and the new output `Out_EccError` of `ocp_core` on the last word of
+  every image in the core at that time, so that the system can discard the images that the error may have falsified
+  (requirements CO-EF-01 to CO-EF-03, CH-FN-05, user guide section 4.1). The new counter IMAGES_ECC of `ocp_mib`
+  (0x058, only with `EccImageError_g`) counts these images.
+- GENERICS.LITTLE_ENDIAN, GENERICS.COUNT_FRAMING and GENERICS.ECC_IMAGE_ERROR of `ocp_mib` report the options; they
+  read '0' with the defaults.
+- The new options are verified by simulation (TRL 3); the configurations at TRL 4 use their defaults.
+- A configuration with large image dimensions in the tests of every release: 512 bands in BSQ order (`l01_bsq_nz512`,
+  8 x 8 x 512 samples), compared with the CNES reference software (TC-CO-69). The CI job `ghdl-large` runs it on pull
+  requests to `main`, on `main` and on a manual run (`OCP_LARGE`); the user guide states the verified image dimensions
+  (sections 2.5 and 7).
+
+### Changed
+
+- Register map version 4: the register ID reads 0x4F435004 (0x4F435003 up to 1.0.0). Software that compares the ID
+  with the value of version 3 updates it; every other register keeps its offset, fields and values with the default
+  generics.
+- Error injection (`ErrInj_*` of `ocp_core` and `ocp_channel`): a single error now flips the data bit at Hamming
+  position 3 of the SECDED codeword and a double error the data bits at positions 3 and 5, instead of the parity bits
+  0 and 1. A corrected single error thereby proves that the core uses the corrected data, and a double error falsifies
+  the data read. The pattern acts only with `ErrInj_Valid` = '1'; with the injection inputs at '0', as in operation,
+  the memories behave as before.
+- `ocp_predictor`: the weight update scaling exponent rho(t) + D - Omega has the range of its values, from
+  vmin + D - Omega to vmax + D - Omega (with `RuntimeParams_g` from -6 + D - Omega to 9 + D - Omega), instead of
+  -64 to 63 (architecture section 6). Its register and the shifters of the weight increments have the width of the
+  values that occur: c11 on PolarFire needs 27902 LUTs in synthesis instead of 38695, and its logic no longer
+  depends on whether the synthesis tool proves the sign bit constant (with the error injection into data bits and
+  the full range it doubled to 81192 LUTs). The compressed images are unchanged. With `RuntimeParams_g` the inputs
+  `Cfg_WeightVmin` and `Cfg_WeightVmax` of `ocp_predictor` keep -6 <= vmin <= vmax <= 9, as their description
+  states; `ocp_core` limits them (CO-RP-02).
+- User guide section 4.5 and the register map: what happens to vmin and vmax from -16 to -7 and from 10 to 15 (at
+  the ports of `ocp_core` they are taken as the nearest valid value; a COMMIT of `ocp_mib` with them sets
+  STATUS.CFG_ERROR and changes nothing, as for log2 t_inc from 0 to 3 and from 12 to 15). The range tests drive
+  -16 and 15 in addition (TC-CO-60, TC-MB-08).
+
+### Fixed
+
+- User guide section 4.4: an image with the error limit value 0 has the body of the same configuration in lossless
+  mode also with damping and offsets; the compressed images differ only in the header and the fill bits. The earlier
+  text took the fill bits of a longer header for a difference of the body.
+
 ## [1.0.0] - 2026-12-01
 
 First release at TRL 4: the core was tested on hardware in the laboratory, in the four configurations of the

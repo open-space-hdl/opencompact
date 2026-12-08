@@ -2,9 +2,9 @@
 
 ## 1. Test results
 
-Run on 2026-11-18 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
+Run on 2026-12-03 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
 Logic 4.8.0-ft.2: `python run.py "*ocp_input_adapter*"`. The same tests pass in QuestaSim (Questa Pro Microchip Edition
-2024.3, time resolution 1 fs, 2026-11-18 and 2026-11-19), in one run with code coverage (the RTL changed in this
+2024.3, time resolution 1 fs, 2026-12-06 and 2026-12-07), in one run with code coverage (the RTL changed in this
 release; a run with coverage is the functional evidence and the code coverage at once); the code coverage is in
 [coverage.md](../../../docs/coverage.md).
 
@@ -16,9 +16,8 @@ release; a run with coverage is the functional evidence and the code coverage at
 | `test_rate` (TC-IA-04) | 23 | 23 |
 | `lint/synth_check.py` (TC-IA-05) | 23 configurations synthesize, `InWidth_g` = 24 and an end mark value outside its mask stop the elaboration | 25 |
 
-The five configurations with little-endian containers (`LittleEndian_g`, IA-FN-06) were added in 2026-12 and run on
-2026-12-02 with GHDL 6.0.0 (mcode) locally: 92 of 92 tests of the testbench passed (the 72 of the other configurations
-included), and their synthesis check passed.
+The 23 configurations include the five with little-endian containers (`LittleEndian_g`, IA-FN-06), new in version
+1.1.0; section 5 proves their checks.
 
 ## 2. Summary
 

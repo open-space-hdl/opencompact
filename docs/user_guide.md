@@ -333,7 +333,7 @@ shows the option (COUNT_FRAMING); the [channel specification](../hdl/ocp_channel
 counter steps (section 3).
 
 The options `LittleEndian_g`, `UseEndMark_g` = false and `EccImageError_g` are verified by simulation (TRL 3); the
-configurations at TRL 4 (roadmap) use their defaults.
+configurations at TRL 4 with version 1.0.0 (roadmap) use their defaults.
 
 ### 4.4 Runtime configuration
 
@@ -608,9 +608,10 @@ Resources and clock frequency with Libero SoC 2025.2 (Synplify Pro and SmartTime
 STD speed grade, industrial range) and a 32-bit interface. The clock frequencies are the place and route results for
 a 100 MHz constraint; the cycles per sample are those of the throughput model (section 8.1; for c29 and c30 the small
 test images make the per-image skew of the stride order visible). The runs are those of the RTL of version 0.3.0,
-except c11, which was run again on 2026-11-18 with the RTL of version 0.3.2 (with version 0.3.0: 81160 LUT and
-75 MHz). The change of the predictor in version 0.3.2 (registers of the runtime configuration with a defined value
-when the generics disable them) left c01 and c27 identical in a separate run; the other rows were not repeated.
+except c11, which was run again on 2026-12-03 with the RTL of version 1.1.0 (with version 0.3.0: 81160 LUT and
+75 MHz; with 0.3.2 and 1.0.0: 38695 LUT, 15204 flip-flops and 79 MHz). The change of the predictor in version 0.3.2
+(registers of the runtime configuration with a defined value when the generics disable them) left c01 and c27
+identical in a separate run; the other rows were not repeated.
 
 | Configuration | Cycles per sample | LUT | Flip-flops | LSRAM | uSRAM | Math blocks | Clock frequency |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -618,7 +619,7 @@ when the generics disable them) left c01 and c27 identical in a separate run; th
 | c03: 20 x 10 x 8, D = 8, BSQ, lossless, P = 2 full, narrow local sums, sample-adaptive | 7.93 | 12088 | 4230 | 1 | 17 | 7 | 118 MHz |
 | c04: 24 x 12 x 12, D = 16, BIP, absolute error limit, P = 3 full, hybrid (stride order) | 3.14 | 21089 | 13797 | 3 | 41 | 36 | 118 MHz |
 | c06: 24 x 12 x 10, D = 16, BIP, absolute and relative error limits, P = 4 full, block-adaptive (stride order) | 3.78 | 19397 | 16991 | 3 | 40 | 23 | 112 MHz |
-| c11: 12 x 8 x 18, D = 32, BIP, lossless, P = 15 full, Omega = 19, R = 64, sample-adaptive | 1.00 | 38695 | 15204 | 12 | 34 | 74 | 79 MHz |
+| c11: 12 x 8 x 18, D = 32, BIP, lossless, P = 15 full, Omega = 19, R = 64, sample-adaptive | 1.00 | 27902 | 15186 | 12 | 34 | 74 | 79 MHz |
 | c20: 12 x 10 x 6, D = 28, BIP, lossless, P = 3 full, hybrid | 1.33 | 22222 | 7331 | 1 | 41 | 31 | 124 MHz |
 | c25: 32 x 12 x 6, D = 16, BSQ, lossless, P = 3 reduced, narrow local sums, sample-adaptive (speculative weight loop) | 1.00 | 13466 | 4107 | 3 | 17 | 49 | 107 MHz |
 | c26: 40 x 8 x 6, D = 16, BIL, absolute error limit, P = 3 reduced, narrow column-oriented local sums, hybrid (speculative weight loop) | 1.00 | 23161 | 11585 | 1 | 34 | 68 | 104 MHz |
@@ -666,7 +667,9 @@ and the CI checks that both give the same results for every configuration of the
 | Clock frequency | Linear model of the clock period, fitted to 11 of the 16 place and route runs | RMS 4.1 %, max 11.9 % |
 | Throughput (`imagePeriod`, `headerBytes`, `maxImageBytes`) | Throughput model of section 8.1 | Exact: the testbench of the predictor checks it cycle by cycle |
 
-LUT, flip-flops and clock frequency hold for the target and tool of the table; the runs cover the configurations of
+LUT, flip-flops and clock frequency hold for the target and tool of the table and for the RTL of the runs (version
+0.3.0 to 1.0.0); since version 1.1.0 the weight update of the predictor needs less logic (c11: 28 % fewer LUTs), so
+that the LUT model can give more than a run until it is fitted again (roadmap). The runs cover the configurations of
 the table and variations of one parameter at a time around three base configurations, and five configurations of
 the table (c04, c06, c20, c26, c30) are kept out of the fits as a check. The memory figures do not depend on the
 vendor; how a tool maps a memory (block RAM, distributed RAM or registers) does.

@@ -2,9 +2,9 @@
 
 ## 1. Test results
 
-Run on 2026-11-18 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b) with the
+Run on 2026-12-03 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b) with the
 AXI-Lite VVC, Open Logic 4.8.0-ft.2: `python run.py "*ocp_channel*"`. The same tests pass in QuestaSim (Questa Pro
-Microchip Edition 2024.3, time resolution 1 fs, 2026-11-18 and 2026-11-19), in one run with code coverage (the RTL
+Microchip Edition 2024.3, time resolution 1 fs, 2026-12-06 and 2026-12-07), in one run with code coverage (the RTL
 changed in this release; a run with coverage is the functional evidence and the code coverage at once); the code
 coverage is in [coverage.md](../../../docs/coverage.md).
 
@@ -18,12 +18,9 @@ coverage is in [coverage.md](../../../docs/coverage.md).
 | `test_runtime` (TC-CH-07, TC-CH-08) | 2 (rc04; rp01 with the runtime parameters) | 2 |
 | `lint/synth_check.py` (TC-CH-05) | 15 configurations synthesize, `OutStreamWidth_g` = 24 stops the elaboration | 16 |
 
-The configurations with the options of the channel (`LittleEndian_g`, `UseEndMark_g` false) and `test_count` were
-added in 2026-12 and run on 2026-12-02 with GHDL 6.0.0 (mcode) locally: 30 of 30 tests of the testbench passed, and
-the synthesis check of the five new configurations passed. The configurations with the image flag of double memory
-errors (`EccImageError_g`) and TC-CH-10 were added after them and run on 2026-12-02 with GHDL 6.0.0 locally, with the
-error injection into data bits: 34 of 34 tests of the testbench passed. A mutation that does not count the flagged
-images (`Ev_ImageEcc` at '0') fails both `test_ecc` with `EccImageError_g`.
+The configurations with the options of the channel (`LittleEndian_g`, `UseEndMark_g` false, `EccImageError_g`),
+`test_count` and TC-CH-10 are new in version 1.1.0; section 5 proves the checks of the options. A mutation that does
+not count the flagged images (`Ev_ImageEcc` at '0') fails both `test_ecc` with `EccImageError_g`.
 
 ## 2. Summary
 

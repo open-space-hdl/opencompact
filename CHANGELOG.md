@@ -8,6 +8,21 @@ testbenches or the interfaces is a patch release.
 
 ## [Unreleased]
 
+### Fixed
+
+- `lint/memory_check.py` recognises the memories in the netlists of GHDL 6.1.0, which names the array type of a
+  memory `mem_type` instead of `mem_v_type`; it finds a memory by its variable `mem_v`. A netlist without any memory
+  now stops the check with an error instead of being reported as a difference of 0 bits.
+
+## [1.1.0] - 2026-12-08
+
+Options for the integration of the channel and the core, each verified by simulation (TRL 3): little-endian sample
+containers, the image framing by the sample count, and the image flag of double memory errors; the error injection
+flips data bits; a configuration with 512 bands in the tests of every release. The weight update scaling exponent of
+the predictor has the range of its values (c11 on PolarFire: 27902 instead of 38695 LUTs). The four configurations at
+TRL 4 with 1.0.0 change in the predictor (the range of the weight update scaling exponent); version 1.1.0 is at TRL 3
+for them until the hardware test of the reference system is repeated (roadmap).
+
 ### Added
 
 - Little-endian sample containers: generic `LittleEndian_g` (default false) of `ocp_input_adapter` and `ocp_channel`
@@ -24,7 +39,8 @@ testbenches or the interfaces is a patch release.
   (0x058, only with `EccImageError_g`) counts these images.
 - GENERICS.LITTLE_ENDIAN, GENERICS.COUNT_FRAMING and GENERICS.ECC_IMAGE_ERROR of `ocp_mib` report the options; they
   read '0' with the defaults.
-- The new options are verified by simulation (TRL 3); the configurations at TRL 4 use their defaults.
+- The new options are verified by simulation (TRL 3); the configurations at TRL 4 with version 1.0.0 use their
+  defaults.
 - A configuration with large image dimensions in the tests of every release: 512 bands in BSQ order (`l01_bsq_nz512`,
   8 x 8 x 512 samples), compared with the CNES reference software (TC-CO-69). The CI job `ghdl-large` runs it on pull
   requests to `main`, on `main` and on a manual run (`OCP_LARGE`); the user guide states the verified image dimensions
@@ -58,9 +74,6 @@ testbenches or the interfaces is a patch release.
 - User guide section 4.4: an image with the error limit value 0 has the body of the same configuration in lossless
   mode also with damping and offsets; the compressed images differ only in the header and the fill bits. The earlier
   text took the fill bits of a longer header for a difference of the body.
-- `lint/memory_check.py` recognises the memories in the netlists of GHDL 6.1.0, which names the array type of a
-  memory `mem_type` instead of `mem_v_type`; it finds a memory by its variable `mem_v`. A netlist without any memory
-  now stops the check with an error instead of being reported as a difference of 0 bits.
 
 ## [1.0.0] - 2026-12-01
 

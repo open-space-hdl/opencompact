@@ -2,12 +2,12 @@
 
 ## 1. Test results
 
-Run on 2026-11-18 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
+Run on 2026-12-03 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
 Logic 4.8.0-ft.2: `python run.py "*ocp_core*" "*ocp_bit_packer*"`. The same tests pass in QuestaSim (Questa Pro
-Microchip Edition 2024.3, time resolution 1 fs, 2026-11-18 and 2026-11-19), in one run with code coverage (the RTL
+Microchip Edition 2024.3, time resolution 1 fs, 2026-12-06 and 2026-12-07), in one run with code coverage (the RTL
 changed in this release; a run with coverage is the functional evidence and the code coverage at once); the code
 coverage is in [coverage.md](../../../docs/coverage.md). The tests of the CCSDS test data set ran in GHDL 6.0.0 on
-2026-11-18 (`OCP_TESTVECTORS`, selection of `tools/ocp_testvectors.py`).
+2026-12-03 (`OCP_TESTVECTORS`, selection of `tools/ocp_testvectors.py`).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ coverage is in [coverage.md](../../../docs/coverage.md). The tests of the CCSDS 
 | `ocp_core_tb` `test_runtime_range` (TC-CO-60) | 3 (rp01 to rp03, 48, 46 and 23 images), each also with `UseInLast_g` | 6 |
 | `ocp_core_tb` `test_runtime_queue` (TC-CO-61) | 6 (rp01 to rp04; rp01 and rp03 also with the output held after the header of a larger first image, `_hold`), each also with `UseInLast_g` | 12 |
 | `ocp_core_tb` `test_idle` (TC-CO-65) | 8, four with `UseInLast_g` (section 9) | 8 |
-| `ocp_core_tb` `test_golden` l01_bsq_nz512_last (TC-CO-69, `OCP_LARGE`) | 1: 8 x 8 x 512 samples in BSQ order with the image framing, 2026-12-02 with GHDL 6.0.0 locally (31 minutes); the CI job `ghdl-large` runs it for every release | 1 |
+| `ocp_core_tb` `test_golden` l01_bsq_nz512_last (TC-CO-69, `OCP_LARGE`) | 1: 8 x 8 x 512 samples in BSQ order with the image framing; GHDL 6.0.0 only, in the CI job `ghdl-large` of every release (2026-12-03) | 1 |
 | `ocp_bit_packer_tb` `test_random` | 30 | 30 |
 | `ocp_bit_packer_tb` `test_byte_order` | 5 | 5 |
 | `ocp_core_tb` `test_golden` with the CCSDS test data set | 300 (75 of them with back pressure), each also with `UseInLast_g` | 600 |
@@ -490,3 +490,8 @@ is not generated; the channels also carry the constant of the ID register (versi
 1.0.0 put back for the comparison, the netlists of the channels differ from those of the channel options (register map
 version 4 already) only in the event input of `ocp_mib` and in `Out_Error`, and the c11 netlist only in `Out_Error` and
 the new output `Out_EccError` at '0'.
+
+The range of the weight update scaling exponent (`ocp_predictor`, TC-PR-43), which came after this comparison, narrows
+the pipeline register of the predictor by 2 bits per stage. Against 1.0.0 the register bits of 1.1.0 are then 34425
+(channel 0), 38746 (channel 1), 38897 (channel 2), 88965 (channel 3) and 95934 (c11); every other register and every
+memory is that of 1.0.0, and of the entities of the netlists only `ocp_predictor` differs from the comparison above.

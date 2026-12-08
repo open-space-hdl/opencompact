@@ -1,6 +1,6 @@
 # OpenCompact
 
-[![TRL 4](docs/img/trl-4.svg)](https://openspacehdl.org/trl/)
+[![TRL 3](docs/img/trl-3.svg)](https://openspacehdl.org/trl/)
 
 OpenCompact is an open hyperspectral and multispectral image compression core according to CCSDS 123.0-B-2
 (Low-Complexity Lossless and Near-Lossless Multispectral and Hyperspectral Image Compression), based on the Open Logic
@@ -22,12 +22,13 @@ aborts or completes the damaged image, flags it on its last word and resynchroni
 
 ## Status
 
-**Technology readiness level: TRL 4** (tested on hardware in the laboratory) for the four configurations of the Open
-Space HDL reference system spfi_compress, tested on the AMD VCK190 evaluation kit: lossless compression with the
-sample-adaptive coder in the orders BIP and BSQ, lossless compression with the block-adaptive coder, and near-lossless
-compression with an absolute error limit and the hybrid coder, on images of 64 x 64 samples in 48 bands with 16-bit
-samples. Every compressed image of the hardware test equalled the reference model and decoded to the image sent. The
-other configurations and functions are verified by simulation (TRL 3).
+**Technology readiness level: TRL 3** (verified by simulation) for version 1.1.0. Version 1.0.0 is at TRL 4 (tested on
+hardware in the laboratory) for the four configurations of the Open Space HDL reference system spfi_compress, tested on
+the AMD VCK190 evaluation kit: lossless compression with the sample-adaptive coder in the orders BIP and BSQ, lossless
+compression with the block-adaptive coder, and near-lossless compression with an absolute error limit and the hybrid
+coder, on images of 64 x 64 samples in 48 bands with 16-bit samples. Version 1.1.0 changes one register of the predictor
+in these configurations ([roadmap](docs/roadmap.md#evidence)); they return to TRL 4 with a hardware test of the
+reference system with 1.1.0. An integration that needs TRL 4 uses 1.0.0.
 
 In simulation, the core compresses the test images of 38 configurations, which together cover every option of the
 standard, and of 24 random configurations byte for byte identically to the CNES reference software for CCSDS 123.0-B-2,

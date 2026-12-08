@@ -491,6 +491,18 @@ RANDOM = {"r{:02d}_random".format(s): random_config(s) for s in range(1, 25)}
 # All configurations with golden data
 ALL = dict(CONFIGS, **RANDOM)
 
+# Large image dimensions: configurations whose simulation takes too long for the regression of every change. The core
+# testbench runs them when the environment variable OCP_LARGE is set (the CI job of a release, .github/workflows/ci.yml)
+LARGE = {
+    # 512 bands in BSQ order (a hyperspectral image band by band): full prediction with three prediction bands, wide
+    # neighbor-oriented local sums, sample-adaptive coder, lossless; 32768 samples
+    "l01_bsq_nz512": cfg(
+        large_n_x=8, large_n_y=8, large_n_z=512, large_d=16, sample_encoding_order=1, large_m=0, large_b=2,
+        large_p=3, large_omega=13, large_r=64, log_two_t_inc=6, v_min=-1, v_max=3,
+        large_u_max=18, gamma_star=6, gamma_0=1, k_prime_prime_vector=[4],
+        image="scene", seed=39),
+}
+
 # ------------------------------------------------------------------------------------------------
 # Runtime configurations (RuntimeConfig_g): the image dimensions of a configuration are the maxima; every image of a
 # sequence takes its own NX, NY, NZ and band-independent error limit values (CO-RC-01, CO-RC-02). In BI order the
@@ -890,7 +902,8 @@ def runtime_params_range_sequence(c):
 
     g0hi = min(8, c["gamma_star"] - 1)
     cases = [with_(ok, tinc=3), with_(ok, tinc=12), with_(ok, tinc=15, vmin=-7, vmax=10), with_(ok, tinc=0),
-             with_(ok, vmin=10, vmax=-16), with_(ok, vmin=-16, vmax=-7), with_(ok, vmin=5, vmax=4)]
+             with_(ok, vmin=10, vmax=-16), with_(ok, vmin=-16, vmax=-7), with_(ok, vmin=5, vmax=4),
+             with_(ok, vmin=15, vmax=15)]
     if use["adp"]:
         cases += [with_(ok, umax=7), with_(ok, umax=33), with_(ok, umax=63), with_(ok, g0=0),
                   with_(ok, g0=9), with_(ok, g0=15, gstar=15), with_(ok, g0=g0hi, gstar=g0hi),

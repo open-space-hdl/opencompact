@@ -4,7 +4,8 @@
 # ---------------------------------------------------------------------------------------------------
 """Generates the golden compressed images of the verification with the CNES reference software.
 
-For every configuration of tools/ocp_configs.py (ALL) the script writes into tb/golden/<configuration>/:
+For every configuration of tools/ocp_configs.py (ALL; the configurations of LARGE when named) the script writes into
+tb/golden/<configuration>/:
 
 - image.raw            test image in the input order of the compressor (little-endian 8, 16 or 32-bit samples)
 - compressed.bin       compressed image produced by the CNES encoder (lcnl_encoder): the golden reference
@@ -224,7 +225,9 @@ def delta_text(c, img, limits):
     return "\n".join(lines) + "\n"
 
 
-def generate(name, c, cnes_bin):
+def generate(name, c, cnes_bin, delta=True):
+    """Golden data of one configuration; delta: also delta.txt (the unit testbench of the predictor runs the
+    configurations of ALL only)."""
     out = GOLDEN / name
     tmp = out / "tmp"
     if tmp.exists():
@@ -301,7 +304,8 @@ def generate(name, c, cnes_bin):
             ["compressed.bin", str(i), "sit_decoded_{}.txt".format(i)], tmp)
         if table_values((tmp / "sit_decoded_{}.txt".format(i)).read_text()) != table_values(sit_text(c, t)):
             raise RuntimeError("{}: supplementary information table {} does not decode to its values".format(name, i))
-    (out / "delta.txt").write_text(delta_text(c, img, limits), newline="\n")
+    if delta:
+        (out / "delta.txt").write_text(delta_text(c, img, limits), newline="\n")
     for _ in range(10):
         try:
             shutil.rmtree(tmp)
@@ -550,8 +554,9 @@ def main():
             write_decoded(name, ocp_configs.ALL[name], args.cnes_bin)
         return
     names = args.configs or list(ocp_configs.ALL)
+    known = dict(ocp_configs.ALL, **ocp_configs.LARGE)
     for name in names:
-        generate(name, ocp_configs.ALL[name], args.cnes_bin)
+        generate(name, known[name], args.cnes_bin, delta=name in ocp_configs.ALL)
 
 
 if __name__ == "__main__":

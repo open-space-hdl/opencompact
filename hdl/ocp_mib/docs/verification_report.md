@@ -2,21 +2,28 @@
 
 ## 1. Test results
 
-Run on 2026-11-18 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b) with the
+Run on 2026-12-03 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b) with the
 AXI-Lite VVC, Open Logic 4.8.0-ft.2: `python run.py "*ocp_mib*"`. The same tests pass in QuestaSim (Questa Pro Microchip
-Edition 2024.3, time resolution 1 fs, 2026-11-18 and 2026-11-19), in one run with code coverage (the RTL changed in this
+Edition 2024.3, time resolution 1 fs, 2026-12-06 and 2026-12-07), in one run with code coverage (the RTL changed in this
 release; a run with coverage is the functional evidence and the code coverage at once); the code coverage is in
 [coverage.md](../../../docs/coverage.md).
 
 | Test | Configurations | Passed |
 | --- | --- | --- |
-| `test_config` (TC-MB-01, TC-MB-06) | 62 (every configuration of `tools/ocp_configs.py`) | 62 |
-| `test_counters` (TC-MB-02) | 1 | 1 |
-| `test_reset` (TC-MB-03) | 1 | 1 |
+| `test_config` (TC-MB-01, TC-MB-06) | 66 (every configuration of `tools/ocp_configs.py`, and four with the options of the channel) | 66 |
+| `test_counters` (TC-MB-02, TC-MB-11) | 2 (c01; c37 with `EccImageError_g`) | 2 |
+| `test_reset` (TC-MB-03, TC-MB-11) | 2 (c01; c37 with `EccImageError_g`) | 2 |
 | `test_runtime_config` (TC-MB-05, TC-MB-10) | 5 (rc01 to rc05) | 5 |
 | `test_runtime_commit` (TC-MB-07, TC-MB-09) | 6 (rc01 to rc05, rp01 with the runtime parameters) | 6 |
 | `test_runtime_params` (TC-MB-08) | 3 (rp01 to rp03) | 3 |
 | `tools/regmap.py --check`, `tools/ocp_mib_words.py --check` (TC-MB-04) | | up to date |
+
+The four configurations with the options of the channel (c01_le, c06_count, r09_le_count and c37_eccimg) test register
+map version 4 (ID 0x4F435004, new in version 1.1.0): GENERICS.LITTLE_ENDIAN, COUNT_FRAMING and ECC_IMAGE_ERROR, and
+the counter IMAGES_ECC of `EccImageError_g`. Mutations of the RTL (2026-12-02, on the committed sources, one at a
+time): LITTLE_ENDIAN or COUNT_FRAMING reported as '0' fails `test_config` of its configuration (c01_le, c06_count);
+ECC_IMAGE_ERROR reported as '0' fails `test_config` of c37_eccimg; a counter array without IMAGES_ECC fails
+`test_counters` of c37_eccimg (and the channel test).
 
 ## 2. Summary
 
@@ -68,4 +75,5 @@ The generics of `ocp_mib` are those of the channel; their values come from the 6
 `tools/ocp_configs.py` (every enumeration value of order, coder, fidelity and local sum, D from 2 to 32, the bounds of
 the weight and coder parameters of c38_header_bounds) with the stream widths 128 and the core width 64. The other stream
 and core widths only change the constant GENERICS word (`ocp_channel` verification). `RuntimeConfig_g` is simulated
-with both values: false in the 62 configurations, true in rc01 to rc05.
+with both values: false in the 62 configurations, true in rc01 to rc05. `LittleEndian_g` and `UseEndMark_g` are
+simulated with both values (c01_le, c06_count, r09_le_count).

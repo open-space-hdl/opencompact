@@ -5,8 +5,9 @@
 """VUnit configurations of ocp_mib_tb.
 
 test_config runs one configuration per entry of tools/ocp_mib_words.json without the runtime configuration (every
-configuration of tools/ocp_configs.py with the generics of a channel) and compares the registers ID to BLOCK with
-the words of the file and LIMITS with its LIMITS word; test_counters and test_reset run the first configuration.
+configuration of tools/ocp_configs.py with the generics of a channel, and some with the options of the channel) and
+compares the registers ID to BLOCK with the words of the file and LIMITS with its LIMITS word; test_counters and
+test_reset run the first configuration and the configurations with the counter IMAGES_ECC (EccImageError_g).
 test_runtime_config and test_runtime_commit run the entries with the runtime configuration (RUNTIME of
 tools/ocp_configs.py); test_runtime_params runs the entries with the runtime parameters (RUNTIME_PARAMS),
 test_runtime_commit also the first of them.
@@ -46,7 +47,8 @@ def configure(lib):
             tb.test("test_runtime_commit").add_config(name=name, generics=gen)
             continue
         tb.test("test_config").add_config(name=name, generics=gen)
-        if first:
+        # The counters: the first configuration and the configurations with the counter IMAGES_ECC
+        if first or gen.get("EccImageError_g", False):
             tb.test("test_counters").add_config(name=name, generics=gen)
             tb.test("test_reset").add_config(name=name, generics=gen)
             first = False

@@ -90,6 +90,7 @@ With periodic updating, `AbsErrorLimits_g` and `RelErrorLimits_g` are not used: 
 | `OutWidth_g` | 8 | 8, 16, 32, 64 | Width of the compressed image interface in bits (section 4) |
 | `Speculation_g` | true | | Speculative weight loop of the predictor where it applies (section 8) |
 | `UseInLast_g` | false | | Image framing with `In_Last`: early and missing image ends are detected, flagged and resynchronised (section 4.2) |
+| `EccImageError_g` | false | | Image flag of double memory errors: `Out_Error` and `Out_EccError` on the last word of the images in the core at a detected double error (section 4.1) |
 | `RuntimeConfig_g` | false | | Image dimensions and band-independent error limit values of every image from the configuration ports (section 4.4); `XSize_g`, `YSize_g` and `ZSize_g` are then the maxima |
 | `RuntimeParams_g` | false | true only with `RuntimeConfig_g` | User-defined data, M, the weight update parameters and the entropy coder parameters of every image from the configuration ports (section 4.5); `SubFrameDepth_g`, `RescaleCounterSize_g` and `RefInterval_g` are then the maxima, the other parameter generics the values after a reset |
 | `RamStyle_g` | "auto" | | Implementation of the memories: passed unchanged to `RamStyle_g` of the Open Logic RAMs and FIFOs, which set the synthesis attributes `ram_style` and `ramstyle` with it (values of the synthesis tool, for example "block" or "distributed"); the simulation does not depend on it |
@@ -100,9 +101,11 @@ With `RuntimeConfig_g` it is not used.
 The elaboration stops for parameter values that the standard does not allow (section 7). Every value of a generic that
 changes the structure of the core is simulated, and the bounds of every numeric range are synthesised; the
 verification report of `ocp_core` lists the simulated and synthesised values of every generic. The image dimensions
-are verified in part: NX, NY, NZ and M are simulated from 1 to 64, 64, 48 and 48 (the CCSDS test data set reaches 66
-columns, 513 rows, 239 bands and M = 32) and synthesised in these ranges and at 65536, with the other dimensions at 1
-or 2. Larger images are not verified.
+are verified in part: NX, NY, NZ and M are simulated from 1 to 64, 64, 48 and 48 in the regression of every change
+(the CCSDS test data set reaches 66 columns, 513 rows, 239 bands and M = 32), NZ up to 512 in BSQ order in one
+configuration of the tests of every release (8 x 8 samples in 512 bands, 32768 samples: `l01_bsq_nz512`), and the
+dimensions are synthesised in these ranges and at 65536, with the other dimensions at 1 or 2. Larger images are not
+verified.
 
 The supplementary information tables are given as their encoded subpart: per table the 16 bits of table type, purpose,
 structure and user-defined data, then the Table Data subblock with its fill bits (5.3.2.3). The function
@@ -144,10 +147,11 @@ image to the open packet.
 | `In_Error` | in | 1 | With `In_Last`: the image ends with an error (`UseInLast_g`, section 4.2); unused otherwise, may stay open |
 | `Lim_Valid`, `Lim_Ready`, `Lim_Data` | in, out, in | 16 | Error limit values for periodic updating (unused otherwise) |
 | `Out_Valid`, `Out_Ready`, `Out_Data`, `Out_Keep`, `Out_Last` | out, in, out, out, out | `OutWidth_g`, `OutWidth_g` / 8 | Compressed image in words: byte n of a word in `Out_Data` bits 8n + 7 to 8n, so the first byte of the image is in bits 7 to 0 of the first word; `Out_Last` on the last word of an image, whose valid bytes `Out_Keep` marks (bit n for byte n, contiguous from bit 0); all other words are complete |
-| `Out_Error` | out | 1 | Valid with `Out_Last`: '1' when the image had a framing error (section 4.2); '0' on every other word and without `UseInLast_g` |
+| `Out_Error` | out | 1 | Valid with `Out_Last`: '1' when the image had a framing error (section 4.2) or, with `EccImageError_g`, when it was in the core at a detected double memory error (section 4.1); '0' on every other word, and without `UseInLast_g` and `EccImageError_g` |
+| `Out_EccError` | out | 1 | Valid with `Out_Last`: '1' when the image was in the core at a detected double memory error (`EccImageError_g`, section 4.1); '0' on every other word and without `EccImageError_g` |
 | `Ecc_Sec`, `Ecc_Ded` | out | 1 | One-cycle pulses: corrected single error, detected double error in a memory |
 | `Ev_ImageError` | out | 1 | One-cycle pulse per image with a framing error (section 4.2), for a counter or an interrupt |
-| `ErrInj_Channel`, `ErrInj_Double`, `ErrInj_Valid` | in | 4, 1, 1 | Error injection for tests: a pulse on `ErrInj_Valid` flips one bit (`ErrInj_Double` = '0') or two bits of the next word written into the memory of channel `ErrInj_Channel` (section 4.1); tie to '0' in operation |
+| `ErrInj_Channel`, `ErrInj_Double`, `ErrInj_Valid` | in | 4, 1, 1 | Error injection for tests: a pulse on `ErrInj_Valid` flips one data bit (`ErrInj_Double` = '0') or two data bits of the next word written into the memory of channel `ErrInj_Channel` (section 4.1); tie to '0' in operation |
 
 All streams use the AXI4-Stream handshake: a transfer takes place in a cycle with valid and ready high.
 
@@ -200,6 +204,15 @@ again, or that is read only in a cycle without an item, raises no alarm. An inje
 no effect.
 `tools/ocp_throughput.py` (`ecc_channels`) lists the channels of a configuration.
 
+Image flag of double memory errors (`EccImageError_g`): a double error read for an item may falsify the compressed image
+of that item. The core counts the images that are in it, from the acceptance of the first sample (or error limit value)
+of an image to its last word at the output, and a detected double error sets `Out_Error` and `Out_EccError` on the last
+word of every image in the core at that time. The image of the item is among them; the core does not track the item
+through its pipeline, so in a stream of images the image before or after it may be flagged as well. An image whose
+last word left before the error, or whose first sample comes after it, is never flagged. The flag needs no change of the
+compressed image and no extra clock cycle; without `EccImageError_g` `Out_Error` does not depend on memory errors and
+`Out_EccError` is '0'.
+
 ### 4.2 Image framing
 
 The core counts the NX NY NZ samples of an image by itself. When samples get lost upstream, for example in a lost
@@ -244,7 +257,7 @@ entities that can also be used on their own around `ocp_core`. Specifications:
 [ocp_input_adapter](../hdl/ocp_input_adapter/docs/specification.md), [ocp_mib](../hdl/ocp_mib/docs/specification.md).
 
 Generics: all generics of `ocp_core` with the same names and meanings (`OutWidth_g` is the width of the words of the
-core), except `UseInLast_g`, which is always true, and:
+core), except `UseInLast_g`, which equals `UseEndMark_g`, and:
 
 | Generic | Default | Range | Description |
 | --- | --- | --- | --- |
@@ -253,28 +266,35 @@ core), except `UseInLast_g`, which is always true, and:
 | `UserWidth_g` | 1 | 1 to 64 | Width of the user signal of the SDU stream |
 | `UserLastMask_g`, `UserLastValue_g` | (others => '0') | `UserWidth_g` bits | End mark: an SDU with (`In_User` and `UserLastMask_g`) = `UserLastValue_g` is the last SDU of an image |
 | `UserErrorMask_g` | (others => '0') | `UserWidth_g` bits | Faults: an SDU with (`In_User` and `UserErrorMask_g`) /= 0 is faulty |
+| `LittleEndian_g` | false | false, true | Byte order of the sample containers: false big-endian, true little-endian |
+| `UseEndMark_g` | true | false, true | Image framing: true by the end mark of the SDUs, false by the sample count of an image (see below; `UserLastMask_g` and `UserLastValue_g` unused) |
 
 Ports: `In_Valid`, `In_Ready`, `In_Data`, `In_Keep`, `In_Last`, `In_User` (SDU stream); `Out_Valid`, `Out_Ready`,
 `Out_Data`, `Out_Keep`, `Out_Last`, `Out_Error` (compressed images); `S_AxiLite_*` (8-bit address, 32-bit data);
 `Lim_*`, `Ecc_Sec`, `Ecc_Ded`, `Ev_ImageError` and `ErrInj_*` as on `ocp_core`.
 
 SDUs: every SDU carries a whole number of samples in the input order, each in a container of ceil(D/8) bytes, the
-first byte of a container its most significant byte and the value in its D least significant bits (two's complement
-for signed samples); byte n of a beat is in bits 8n + 7 to 8n, all bytes are valid except in the last beat of an SDU,
-whose valid bytes are contiguous from byte 0. The user signal counts with the last beat of an SDU. `sdu_payload` of
-`tools/ocp_model.py` turns the samples of an image into this byte stream.
+first byte of a container its most significant byte (with `LittleEndian_g` its least significant byte) and the value
+in its D least significant bits (two's complement for signed samples); byte n of a beat is in bits 8n + 7 to 8n, all
+bytes are valid except in the last beat of an SDU, whose valid bytes are contiguous from byte 0. The user signal counts
+with the last beat of an SDU. `sdu_payload` of `tools/ocp_model.py` turns the samples of an image into this byte
+stream (`little_endian` for little-endian containers).
 
-Errors: an SDU that is flagged by `UserErrorMask_g` or does not hold a whole number of containers ends its image with an
-error, and the SDUs after it up to and including the next end mark are discarded; a lost or late end mark is handled by
-the image framing of the core (section 4.2). Every image with an error leaves as a packet with `Out_Error` on its last
-beat: aborted (the compressed image of the samples taken, section 4.2) or, when the faulty SDU completed the image, the
-complete compressed image. The channel specification lists the counter steps of every case.
+Errors (with the end mark): an SDU that is flagged by `UserErrorMask_g` or does not hold a whole number of containers
+ends its image with an error, and the SDUs after it up to and including the next end mark are discarded; a lost or
+late end mark is handled by the image framing of the core (section 4.2). Every image with an error leaves as a packet
+with `Out_Error` on its last beat: aborted (the compressed image of the samples taken, section 4.2) or, when the faulty
+SDU completed the image, the complete compressed image. The channel specification lists the counter steps of every
+case.
 
-Status registers: [register map](../hdl/ocp_mib/docs/register_map.md), C header `sw/ocp_regs.h`. ID 0x4F435003; the
+Status registers: [register map](../hdl/ocp_mib/docs/register_map.md), C header `sw/ocp_regs.h`. ID 0x4F435004
+(version 4 of the register map; 0x4F435003 up to OpenCompact 1.0.0, software that compares the ID updates it); the
 generics that define the compressed images (image size, dynamic range, order, output word size, coder, predictor,
 weights and coder parameters); 32-bit saturating counters IMAGES_DONE, IMAGES_ABORTED, SDU_ERRORS, SDUS_DISCARDED,
-ECC_CORRECTED and ECC_UNCORRECTABLE, each cleared by a write. `tools/ocp_mib_words.json` holds the expected
-configuration registers of the configurations of `tools/ocp_configs.py`.
+ECC_CORRECTED and ECC_UNCORRECTABLE, each cleared by a write, and with `EccImageError_g` IMAGES_ECC (the images with
+the flag of a double memory error, which also count in IMAGES_ABORTED); GENERICS shows the options of the channel
+(LITTLE_ENDIAN, COUNT_FRAMING, ECC_IMAGE_ERROR). `tools/ocp_mib_words.json` holds the expected configuration
+registers of the configurations of `tools/ocp_configs.py`.
 
 Runtime configuration (`RuntimeConfig_g`, section 4.4): software writes the configuration of the next images into
 NEXT_X, NEXT_Y, NEXT_Z and NEXT_LIMITS (they read back what is written) and writes '1' to CONTROL.COMMIT. The COMMIT
@@ -294,22 +314,26 @@ dependent ones against the pending values: gamma\* against gamma0, vmax against 
 everything in one clock cycle; the parameter fields of SAMPLES to BLOCK then show the values of the last image that
 started. Fields of options not in use (M in BSQ order, the coder parameters of the other coders, K with band-varying
 accumulator initialisation) read zero and ignore writes. Without the runtime parameters the five registers read zero
-and ignore writes. GENERICS.RUNTIME_PARAMS shows the generic; the ID reads version 3 of the register map.
+and ignore writes. GENERICS.RUNTIME_PARAMS shows the generic.
 
 Integration with OpenSPP: connect the receive port of the Octet String Service (`M_Rx_*`, `DataWidth_g` =
 `InStreamWidth_g`) and set `UserWidth_g` = 22, `UserLastMask_g` = 22x"3FC000" and `UserLastValue_g` = 22x"004000" (the
 sender marks the last SDU of an image with the CPTP User Application value 1), `UserErrorMask_g` = 22x"003000" (Data
 Loss Indicator, bit 12, with the continuity check of the APID enabled; receive buffer error, bit 13).
 
-Sources without an image end mark: `ocp_channel` always ends an image at the end mark of an SDU. A source that cannot
-mark the last SDU of an image uses the blocks of `ocp_channel` around `ocp_core` with `UseInLast_g` = false instead:
-`ocp_input_adapter` with `UserErrorMask_g` as needed (with the end mark generics at their defaults it marks every SDU,
-which the core then ignores), `ocp_core`, which ends every image after NX NY NZ samples (CO-FR-01, section 4.2),
-`olo_base_wconv_n2m` from `OutWidth_g` to the width of the output stream, and `ocp_mib` with `Ev_ImageDone` from the
-last word of every compressed image and `Ev_ImageAborted` at '0'. A faulty SDU is then counted (SDU_ERRORS) but does not
-end its image: the images stay aligned only while the source delivers exactly NX NY NZ samples per image, and a lost or
-added sample shifts every later image until a reset. With the end mark, `ocp_channel` starts the next image at the next
-end mark instead. This assembly is not tested as a whole; its blocks are.
+Sources without an image end mark (`UseEndMark_g` = false): every image ends after its NX NY NZ samples, counted by
+`ocp_core` (`UseInLast_g` false, CO-FR-01), and the SDUs may begin and end anywhere in an image. The input adapter
+evaluates no end mark and discards nothing; an SDU flagged by `UserErrorMask_g` or with an incomplete container is
+counted in SDU_ERRORS and forwarded (an incomplete container completed with zero bytes), and the framing does not
+change: `Out_Error` and `Ev_ImageError` stay '0' and IMAGES_ABORTED zero. The images stay aligned only while the source
+delivers exactly NX NY NZ samples per image; a lost or added sample shifts every later image, which the channel cannot
+detect without the end mark. With the Data Loss Indicator of the source in `UserErrorMask_g`, the SDU after a loss
+counts in SDU_ERRORS, and the system resets the channel before the next image to restore the alignment. GENERICS
+shows the option (COUNT_FRAMING); the [channel specification](../hdl/ocp_channel/docs/specification.md) lists the
+counter steps (section 3).
+
+The options `LittleEndian_g`, `UseEndMark_g` = false and `EccImageError_g` are verified by simulation (TRL 3); the
+configurations at TRL 4 with version 1.0.0 (roadmap) use their defaults.
 
 ### 4.4 Runtime configuration
 
@@ -342,12 +366,14 @@ an image.
 The quantizer fidelity (`Fidelity_g`) is a generic and cannot change from image to image. An image that must be
 reconstructed exactly is compressed with the error limit value 0 of every method in use: the maximum error is then 0
 (CCSDS 4.8.2.1) and every decompressed sample equals the original sample. The header of such an image declares
-near-lossless compression with the limit 0, which every CCSDS 123.0-B-2 decompressor decodes. The error limit value 0
-means an exact reconstruction, not the bytes of a lossless compression. Without damping the body of the compressed image
-equals that of the same configuration in lossless mode and only the header differs (a few bytes). With damping the
-sample representatives (CCSDS 4.9) and with them the prediction differ, so the body differs too: in a check with the
-reference model, an image of a runtime configuration of the regression with damping (rc02) was 4 bytes longer than in
-lossless mode, 3 of them in the header.
+near-lossless compression with the limit 0, which every CCSDS 123.0-B-2 decompressor decodes. The body of such an
+image equals the body of the same configuration in lossless mode, also with damping and offsets: with the maximum error
+0 the quantizer index is the prediction residual and the clipped bin center the sample (CCSDS 4.8, equation 48), and
+the offset enters the sample representative only multiplied by the maximum error (equation 47), while the damping
+applies in lossless mode as well (CCSDS 4.9.1.2 sets only the offset to 0 there). The compressed images differ in the
+header (the quantizer fidelity control method and the Quantization subpart, CCSDS 5.3.3.4, a few bytes) and therefore
+in the fill bits of the last output word. The reference model confirms it for the runtime configurations rc02 to rc04
+and for c04 to c06 (damping, offsets, band-varying tables, output word sizes up to 8 bytes).
 
 The header carries the values of every image: X Size, Y Size, Z Size, the sub-frame interleaving depth (BI order)
 and the absolute and relative error limit values replace the bits of the header of the maxima at fixed positions,
@@ -373,7 +399,7 @@ sub-frame interleaving depth M (BI order), its weight update parameters and the 
 | `Cfg_UserData` | 8 | User-defined data (0 to 255) | Always |
 | `Cfg_M` | 17 | M (1 to min(`SubFrameDepth_g`, NZ)) | BI order |
 | `Cfg_WeightInterval` | 4 | log2 t_inc (4 to 11) | Always |
-| `Cfg_WeightVmin`, `Cfg_WeightVmax` | 5 each | vmin (-6 to 9), vmax (vmin to 9), two's complement | Always |
+| `Cfg_WeightVmin`, `Cfg_WeightVmax` | 5 each | vmin (-6 to 9), vmax (vmin to 9), two's complement; vmin -16 to -7 is taken as -6 and 10 to 15 as 9, vmax 10 to 15 as 9 and a value below the vmin taken as that vmin | Always |
 | `Cfg_UnaryLimit` | 6 | Umax (8 to 32) | Sample-adaptive and hybrid coder |
 | `Cfg_InitCountExp` | 4 | gamma0 (1 to min(8, `RescaleCounterSize_g` - 1); with the hybrid coder from the smallest value for which every initial accumulator of `HybridAccuInit_g` is below 2^(D + gamma0)) | Sample-adaptive and hybrid coder |
 | `Cfg_RescaleSize` | 4 | gamma\* (max(4, gamma0 + 1) to `RescaleCounterSize_g`) | Sample-adaptive and hybrid coder |
@@ -420,8 +446,10 @@ gamma0 up to min(8, `RescaleCounterSize_g` - 1) keeps every initial accumulator 
 The output can be stalled at any time; the core then stops taking samples after its internal buffers are full.
 
 A detected double error (`Ecc_Ded`) may falsify the compressed image in progress; the core continues to the end of the
-image. The system discards that image and resets the core before the next image. A corrected single error changes
-nothing; its counter is a measure of the upset rate.
+image. With `EccImageError_g` the last word of every image that may be affected carries `Out_Error` and `Out_EccError`
+(section 4.1); without it the system cannot tell from the output which image it was. The system discards the affected
+images and resets the core before the next image, which also restores the image framing in case the upset hit it. A
+corrected single error changes nothing; its counter is a measure of the upset rate.
 
 ## 6. Protection scope
 
@@ -439,10 +467,10 @@ TMR for all other logic:
 `ocp_channel` adds no memory: the input adapter, the output converter and the status and configuration registers of
 `ocp_mib` are registers and rely on TMR like all other logic. The block buffers of the block-adaptive coder, the error
 flags of the image framer and the configurations of the runtime configuration (section 4.4) are registers: attributes
-keep
-synthesis from mapping them into RAM primitives without ECC, and they rely on TMR like all other logic. `Out_Error` and
-`Ev_ImageError` report framing errors of the input (section 4.2), not memory errors. The tables of the configuration
-(section 4.1) are constants and belong to the configuration memory of the FPGA.
+keep synthesis from mapping them into RAM primitives without ECC, and they rely on TMR like all other logic.
+`Ev_ImageError` reports framing errors of the input (section 4.2), not memory errors; `Out_Error` reports them too, and
+with `EccImageError_g` also the images in the core at a detected double memory error (section 4.1). The tables of the
+configuration (section 4.1) are constants and belong to the configuration memory of the FPGA.
 
 The integrator:
 
@@ -475,9 +503,10 @@ requirements of a mission is shown by a radiation test with the core in operatio
 | The hybrid coder needs the end of the compressed image to decode it in reverse; `Out_Last` marks it | CCSDS 5.4.3.3.1 |
 | A block that frames the compressed image stream (packetizer, chunker) is reset in the same clock cycle as the core | A reset during an image ends its packet without `Out_Last` (section 3); a block that keeps its state adds the next image to the open packet |
 | TMR of the synthesis tool enabled for the core | The core protects its memories itself and relies on TMR for all other logic (section 6) |
-| Images larger than the verified range (NX, NY, NZ and M up to 64, 64, 48 and 48 in the regression; the CCSDS test data set up to 66 columns, 513 rows and 239 bands) are simulated by the integrator with the image sizes of the mission | Larger images are synthesised but not simulated (section 2.5); a defect that depends on the image size would not show in the verification of the core |
+| Images larger than the verified range (NX, NY, NZ and M up to 64, 64, 48 and 48 in the regression; NZ up to 512 in BSQ order in the tests of a release; the CCSDS test data set up to 66 columns, 513 rows and 239 bands) are simulated by the integrator with the image sizes of the mission | Larger images are synthesised but not simulated (section 2.5); a defect that depends on the image size would not show in the verification of the core |
 | With `UseInLast_g`, `In_Last` accompanies the last sample of every image | Otherwise every image is flagged and the samples up to the next `In_Last` are discarded (section 4.2) |
 | `ocp_channel`: every SDU carries a whole number of samples and no other bytes (no secondary header) | Every byte is sample data; an SDU with a partial sample ends its image with an error (section 4.3) |
+| `ocp_channel` with `UseEndMark_g` = false: the source delivers exactly NX NY NZ samples per image, and the system resets the channel after a lost SDU | Without the end mark the channel finds no image start again; every later image would be shifted (section 4.3) |
 | `ocp_channel`: a receiver that must identify the images with an error uses `Out_Error` or the counters | An image ended by a faulty last SDU is complete and has the bytes of a correct image (section 4.3) |
 | With `RuntimeConfig_g`: no periodic error limit updating, no band-dependent error limits, no header tables whose length depends on NZ, no supplementary information tables | The header and the quantizer follow the values of every image only for the other parameters; the elaboration stops otherwise (section 4.4) |
 | With `RuntimeConfig_g`, the configuration ports of `ocp_core` hold values in their ranges and change together in one clock cycle (`ocp_mib` checks the values and changes them together) | A value out of range is taken as the nearest valid value and reported by a simulation warning; inputs that change in different clock cycles around an image start can give the image a mix of values (section 4.4) |
@@ -579,9 +608,10 @@ Resources and clock frequency with Libero SoC 2025.2 (Synplify Pro and SmartTime
 STD speed grade, industrial range) and a 32-bit interface. The clock frequencies are the place and route results for
 a 100 MHz constraint; the cycles per sample are those of the throughput model (section 8.1; for c29 and c30 the small
 test images make the per-image skew of the stride order visible). The runs are those of the RTL of version 0.3.0,
-except c11, which was run again on 2026-11-18 with the RTL of version 0.3.2 (with version 0.3.0: 81160 LUT and
-75 MHz). The change of the predictor in version 0.3.2 (registers of the runtime configuration with a defined value
-when the generics disable them) left c01 and c27 identical in a separate run; the other rows were not repeated.
+except c11, which was run again on 2026-12-03 with the RTL of version 1.1.0 (with version 0.3.0: 81160 LUT and
+75 MHz; with 0.3.2 and 1.0.0: 38695 LUT, 15204 flip-flops and 79 MHz). The change of the predictor in version 0.3.2
+(registers of the runtime configuration with a defined value when the generics disable them) left c01 and c27
+identical in a separate run; the other rows were not repeated.
 
 | Configuration | Cycles per sample | LUT | Flip-flops | LSRAM | uSRAM | Math blocks | Clock frequency |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -589,7 +619,7 @@ when the generics disable them) left c01 and c27 identical in a separate run; th
 | c03: 20 x 10 x 8, D = 8, BSQ, lossless, P = 2 full, narrow local sums, sample-adaptive | 7.93 | 12088 | 4230 | 1 | 17 | 7 | 118 MHz |
 | c04: 24 x 12 x 12, D = 16, BIP, absolute error limit, P = 3 full, hybrid (stride order) | 3.14 | 21089 | 13797 | 3 | 41 | 36 | 118 MHz |
 | c06: 24 x 12 x 10, D = 16, BIP, absolute and relative error limits, P = 4 full, block-adaptive (stride order) | 3.78 | 19397 | 16991 | 3 | 40 | 23 | 112 MHz |
-| c11: 12 x 8 x 18, D = 32, BIP, lossless, P = 15 full, Omega = 19, R = 64, sample-adaptive | 1.00 | 38695 | 15204 | 12 | 34 | 74 | 79 MHz |
+| c11: 12 x 8 x 18, D = 32, BIP, lossless, P = 15 full, Omega = 19, R = 64, sample-adaptive | 1.00 | 27902 | 15186 | 12 | 34 | 74 | 79 MHz |
 | c20: 12 x 10 x 6, D = 28, BIP, lossless, P = 3 full, hybrid | 1.33 | 22222 | 7331 | 1 | 41 | 31 | 124 MHz |
 | c25: 32 x 12 x 6, D = 16, BSQ, lossless, P = 3 reduced, narrow local sums, sample-adaptive (speculative weight loop) | 1.00 | 13466 | 4107 | 3 | 17 | 49 | 107 MHz |
 | c26: 40 x 8 x 6, D = 16, BIL, absolute error limit, P = 3 reduced, narrow column-oriented local sums, hybrid (speculative weight loop) | 1.00 | 23161 | 11585 | 1 | 34 | 68 | 104 MHz |
@@ -599,6 +629,17 @@ when the generics disable them) left c01 and c27 identical in a separate run; th
 
 All configurations reach 100 MHz except c11, which combines the widest values of D, Omega, P and R and reaches
 79 MHz. The clock frequency of the predictor for this corner is an open item of the [roadmap](roadmap.md).
+
+Up to version 1.0.0 the logic of c11 depended on a decision of the synthesis tool: the shifters of the weight
+increments (two per local difference) had the width of the full integer range of the weight update scaling exponent
+unless Synplify proved its sign bit constant, which it did or did not depending on small changes elsewhere in the
+core (c11: 81160 LUTs with version 0.3.0, 38695 with 0.3.2 and 1.0.0, 81192 with the error injection into data
+bits of 1.1.0 and the full range). Since version 1.1.0 the exponent has the range of its values (`ocp_predictor`
+architecture section 6): in synthesis c11 needs 27902 LUTs and 15186 flip-flops with the error injection inputs in
+use, 27506 LUTs and 15177 flip-flops with them tied to '0', and 27381 LUTs with the bit positions of the error
+injection of 1.0.0. The other rows of the table were not repeated with version 1.1.0; the change affects only the
+weight update of the predictor. The synthesis result of a configuration that misses the timing constraint, as c11
+does, can still move by a few percent with small changes elsewhere in the core.
 
 The logic grows with the number of local differences C, with the widths D, Omega and R, with near-lossless
 compression, with the hybrid and the block-adaptive coder and with the runtime parameters. The math blocks grow with
@@ -626,7 +667,9 @@ and the CI checks that both give the same results for every configuration of the
 | Clock frequency | Linear model of the clock period, fitted to 11 of the 16 place and route runs | RMS 4.1 %, max 11.9 % |
 | Throughput (`imagePeriod`, `headerBytes`, `maxImageBytes`) | Throughput model of section 8.1 | Exact: the testbench of the predictor checks it cycle by cycle |
 
-LUT, flip-flops and clock frequency hold for the target and tool of the table; the runs cover the configurations of
+LUT, flip-flops and clock frequency hold for the target and tool of the table and for the RTL of the runs (version
+0.3.0 to 1.0.0); since version 1.1.0 the weight update of the predictor needs less logic (c11: 28 % fewer LUTs), so
+that the LUT model can give more than a run until it is fitted again (roadmap). The runs cover the configurations of
 the table and variations of one parameter at a time around three base configurations, and five configurations of
 the table (c04, c06, c20, c26, c30) are kept out of the fits as a check. The memory figures do not depend on the
 vendor; how a tool maps a memory (block RAM, distributed RAM or registers) does.

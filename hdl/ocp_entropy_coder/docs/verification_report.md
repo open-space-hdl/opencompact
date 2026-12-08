@@ -2,14 +2,14 @@
 
 ## 1. Test results
 
-Run on 2026-11-18 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
+Run on 2026-12-03 with GHDL 6.0.0 (mcode, in the CI of the repository), VUnit 5.0.0.dev7, UVVM (commit 4f1e13b), Open
 Logic 4.8.0-ft.2: `python run.py "*ocp_entropy_coder*"`; the coders are also part of every test of `ocp_core_tb`
 ([ocp_core verification report](../../ocp_core/docs/verification_report.md)), the tail of the hybrid coder with the NZ
 of every image in the tests of the runtime configuration (TC-CO-52, TC-CO-58). The same tests pass in QuestaSim (Questa
-Pro Microchip Edition 2024.3, time resolution 1 fs, 2026-11-18 and 2026-11-19), in one run with code coverage (the RTL
+Pro Microchip Edition 2024.3, time resolution 1 fs, 2026-12-06 and 2026-12-07), in one run with code coverage (the RTL
 changed in this release; a run with coverage is the functional evidence and the code coverage at once); the code
 coverage is in [coverage.md](../../../docs/coverage.md). The tests of the CCSDS test data set ran in GHDL 6.0.0 on
-2026-11-18 (`OCP_TESTVECTORS`, selection of `tools/ocp_testvectors.py`).
+2026-12-03 (`OCP_TESTVECTORS`, selection of `tools/ocp_testvectors.py`).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |

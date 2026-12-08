@@ -3,7 +3,8 @@
 ## 1. Overview
 
 `ocp_input_adapter` connects a byte stream of service data units (SDUs) to the sample input of `ocp_core`. Every SDU
-carries a whole number of samples, each in a big-endian container of ceil(D/8) bytes. The adapter marks the last
+carries a whole number of samples, each in a container of ceil(D/8) bytes, big-endian or, with `LittleEndian_g`,
+little-endian. The adapter marks the last
 sample of an image from a field of the user signal of the stream (the end mark), ends the image with an error when an
 SDU is flagged as faulty by its user signal or does not hold a whole number of samples, and discards the rest of such
 an image. The layout of the user signal is set by generics; the adapter assumes no particular protocol.
@@ -27,6 +28,7 @@ Data Loss Indicator and the error bit of the receive buffer (section 2.4).
 | ID | Requirement | CCSDS |
 | --- | --- | --- |
 | IA-FN-01 | The adapter shall read the samples of an SDU from consecutive containers of ceil(D/8) bytes, the first byte of a container being its most significant byte, and output the D least significant bits of every container; the other bits of a container shall be ignored. | none |
+| IA-FN-06 | With `LittleEndian_g` true the first byte of a container shall be its least significant byte; everything else of IA-FN-01 and IA-ER-01 shall apply unchanged (the missing bytes of an incomplete last container, then the most significant ones, are zero). | none |
 | IA-FN-02 | The adapter shall output the samples in the order of the SDUs and of the bytes within them, without loss or reordering, so that the stream order is the input order of the compressor. | 5.4.2 |
 | IA-FN-03 | The adapter shall evaluate the user signal of an SDU with its last beat; the user signal of the other beats shall be ignored. | none |
 | IA-FN-04 | The adapter shall set `Out_Last` with the last sample of every SDU whose user signal carries the end mark: (`In_User` and `UserLastMask_g`) = `UserLastValue_g`. | none |
@@ -71,6 +73,7 @@ CPTP layer) and against any AXI4-Stream source with the same properties:
 | --- | --- | --- | --- |
 | `InWidth_g` | 128 | 8, 16, 32, 64, 128 | Width of the SDU stream in bits |
 | `DynamicRange_g` | 16 | 2 to 32 | D: bits per sample; the container has ceil(D/8) bytes |
+| `LittleEndian_g` | false | false, true | Byte order of a container: false big-endian (first byte most significant), true little-endian (first byte least significant) |
 | `UserWidth_g` | 1 | 1 to 64 | Width of the user signal |
 | `UserLastMask_g` | (others => '0') | `UserWidth_g` bits | Bits of the user signal that form the end mark |
 | `UserLastValue_g` | (others => '0') | `UserWidth_g` bits, within `UserLastMask_g` | Value of the masked bits that marks the last SDU of an image |
@@ -88,4 +91,4 @@ With the defaults every SDU is the last SDU of an image and no bit of the user s
 
 | Clause | Interpretation |
 | --- | --- |
-| 5.4.2 | The standard defines the order in which the samples enter the compressor, not their format on an interface. The adapter uses containers of ceil(D/8) bytes, most significant byte first, the value in the D least significant bits: the byte order of the compressed image (CCSDS 1.6.3) and of the packet formats of CCSDS. The raw image files of the test tools (little-endian containers of 1, 2 or 4 bytes) are converted by `tools/ocp_model.py`. |
+| 5.4.2 | The standard defines the order in which the samples enter the compressor, not their format on an interface. The adapter uses containers of ceil(D/8) bytes, the value in the D least significant bits. The default byte order is most significant byte first: the byte order of the compressed image (CCSDS 1.6.3) and of the packet formats of CCSDS. `LittleEndian_g` serves sources that deliver the samples least significant byte first, as processors and memories of little-endian systems do. The containers keep ceil(D/8) bytes in both orders; the raw image files of the test tools (little-endian containers of 1, 2 or 4 bytes) are converted by `tools/ocp_model.py`. |

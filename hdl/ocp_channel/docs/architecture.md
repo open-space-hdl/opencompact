@@ -6,8 +6,18 @@
 (absent for equal widths) and the status registers ocp_mib with the events of the adapter and the core](img/ocp_channel_arch.drawio.svg)
 
 The channel is a structural entity: the input adapter (`ocp_input_adapter`), the compressor (`ocp_core` with
-`UseInLast_g` true), the output adapter and the status interface (`ocp_mib`). Its
+`UseInLast_g` = `UseEndMark_g`), the output adapter and the status interface (`ocp_mib`). Its
 only own logic is the output adapter and the decoding of the image events for the counters.
+
+`LittleEndian_g` passes to the input adapter, which reads the containers in that byte order (IA-FN-06), and to the
+MIB, which reports it.
+
+With `UseEndMark_g` false (CH-FN-04) the core counts the samples of every image (`UseInLast_g` false), and the input
+adapter gets the end mark mask and value zero: every SDU then carries the end mark for the adapter, so it never enters
+its discard state, while it still checks every SDU for faults and counts them. The core ignores `In_Last` and
+`In_Error`, so `Out_Error` and `Ev_ImageError` stay '0', and the output adapter and the image events need no change.
+`UserLastMask_g` and `UserLastValue_g` of the channel are then unused. No logic is added for the option: it selects
+constants and a generic of the core.
 
 ## 2. Output adapter
 
@@ -36,11 +46,16 @@ beat (CH-TP-01). With `OutStreamWidth_g` below `OutWidth_g` the output stream li
 | --- | --- |
 | `Ev_ImageDone` | Last word of an image taken from the core with `Out_Error` = '0' |
 | `Ev_ImageAborted` | Last word of an image taken from the core with `Out_Error` = '1' |
+| `Ev_ImageEcc` | Last word of an image taken from the core with `Out_EccError` = '1' (`EccImageError_g`) |
 | `Ev_SduError`, `Ev_SduDiscarded` | Input adapter |
 | `Ecc_Sec`, `Ecc_Ded` | Core |
 
-The core pulses `Ev_ImageError` once for every image with an error and flags the last word of the same image with
-`Out_Error` (CO-FR-05, CO-FR-06), so IMAGES_ABORTED counts the images with `Ev_ImageError`. Counting both image
+The core pulses `Ev_ImageError` once for every image with a framing error and flags the last word of the same image
+with `Out_Error` (CO-FR-05, CO-FR-06), so without `EccImageError_g` IMAGES_ABORTED counts the images with
+`Ev_ImageError`. With `EccImageError_g` the core also sets `Out_Error` and `Out_EccError` on the last word of every
+image that was in the core at a double memory error (CO-EF-01); IMAGES_ABORTED then counts these images as well, and
+IMAGES_ECC counts them alone. The output adapter carries `Out_Error` of the core to the last beat of the packet, so the
+flag needs no further logic in the channel; `Out_EccError` only feeds the counter. Counting both image
 counters at the output of the core keeps IMAGES_DONE + IMAGES_ABORTED equal to the number of images that have left
 the core at any time.
 

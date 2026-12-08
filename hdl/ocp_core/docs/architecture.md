@@ -74,6 +74,34 @@ can leave the bit packer, so the last word is never held for it. While the queue
 `Ev_ImageError` is a one-cycle pulse when an early or a missing `In_Last` or `In_Error` with the last sample is
 detected.
 
+### 4.1 Image flag of double memory errors
+
+With `EccImageError_g` two counters next to the image sequencing tie a detected double error (`Ecc_Ded`, the pulse of
+the predictor or the entropy coder) to the images (CO-EF-01 to CO-EF-03):
+
+| Counter | Increment | Decrement |
+| --- | --- | --- |
+| `InCore` | Start of an image (`Img_Start` of the predictor: the first item of the image, a sample or an error limit value, is accepted) | Last word of an image taken at the output |
+| `Flagged` | Set to the value of `InCore` after the clock cycle of a double error | Last word of an image taken while it is above zero |
+
+`Out_EccError` is `Out_Valid` and `Out_Last` and (`Flagged` > 0); `Out_Error` is the flag of the image framer or
+`Out_EccError`. A word is read from a memory for an item of an image that has started and whose last word has not
+left (the items of an image enter the memories after its start and leave them before its last codeword reaches the
+bit packer, which outputs the last word at least one clock cycle later), so the image of the item is among the images
+counted in `InCore`. The counters do not tell the images apart; images leave in order, so the next `Flagged` last
+words are those of the images in the core at the error. A second error sets `Flagged` again to all images then in the
+core, which include the ones still flagged. An image that starts after the error, or whose last word left before it,
+is not flagged (CO-EF-02).
+
+`ImgStart` comes from the image sequencing that already counts the images waiting for their header (`Waiting`, at
+most 16); with the images in the bit packer the core holds far fewer images than the counter range of 0 to 63, and a
+simulation assertion stops at its end. The counters reset with `Rst`. They are registers of the control path and rely
+on the TMR of the synthesis tool. Without `EccImageError_g` no logic is generated and `Out_EccError` is '0'.
+
+The alternative, an error bit carried with every item through the predictor, the entropy coder and the codeword buffer
+to the bit packer, would flag only the image of the item, at the price of a field in every pipeline stage, FIFO and
+memory word of the core. A double error is rare; flagging the neighbouring image in the core as well costs one image.
+
 ## 5. Interfaces
 
 | Port | Direction | Description |
@@ -81,7 +109,8 @@ detected.
 | `Clk`, `Rst` | in | Clock, synchronous high-active reset |
 | `In_Valid`, `In_Ready`, `In_Data`, `In_Last`, `In_Error` | in | Samples (D bits) in the input order; `In_Last` on the last sample of an image, `In_Error` with it for an image that ends with an error (`UseInLast_g`) |
 | `Lim_Valid`, `Lim_Ready`, `Lim_Data` | in | Error limit values (periodic updating) |
-| `Out_Valid`, `Out_Ready`, `Out_Data`, `Out_Keep`, `Out_Last`, `Out_Error` | out | Compressed image, words of `OutWidth_g` bits, byte n in bits 8n + 7 to 8n (first byte in bits 7 to 0); valid bytes of the last word of an image, contiguous from byte 0; `Out_Error` on the last word of an image with a framing error |
+| `Out_Valid`, `Out_Ready`, `Out_Data`, `Out_Keep`, `Out_Last`, `Out_Error` | out | Compressed image, words of `OutWidth_g` bits, byte n in bits 8n + 7 to 8n (first byte in bits 7 to 0); valid bytes of the last word of an image, contiguous from byte 0; `Out_Error` on the last word of an image with a framing error or (`EccImageError_g`) a double memory error |
+| `Out_EccError` | out | With `EccImageError_g`: on the last word of an image that was in the core at a double memory error (section 4.1) |
 | `Ecc_Sec`, `Ecc_Ded` | out | Memory error events of the predictor and the entropy coder |
 | `Ev_ImageError` | out | Framing error event (one cycle) |
 | `ErrInj_Channel`, `ErrInj_Double`, `ErrInj_Valid` | in | Error injection: channels 0 to 11 go to the predictor, channel 12 to the statistics memory and channel 13 to the codeword buffer of the entropy coder |

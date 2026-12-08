@@ -78,8 +78,10 @@ package ocp_pkg is
     function toSl (b : boolean) return std_logic;
     function toInt (b : boolean) return natural;
 
-    -- Bit flip pattern of the error injection into a SECDED codeword of the given width: bit 0
-    -- (corrected single error) or bits 0 and 1 (detected double error)
+    -- Bit flip pattern of the error injection into a SECDED codeword of the given width (olo_ft_pkg_ecc:
+    -- bit 0 the overall parity, bits 1 to n the Hamming code with the parity bits at the power-of-2
+    -- positions): the data bit at position 3 (a single error, corrected) or the data bits at positions 3
+    -- and 5 (a double error, detected; the data read is falsified)
     function injPattern (width : positive; double : std_logic) return std_logic_vector;
 
     -- Issue conditions of the predictor that depend on the image dimensions (ocp_predictor architecture): the
@@ -274,9 +276,18 @@ package body ocp_pkg is
     function injPattern (width : positive; double : std_logic) return std_logic_vector is
         variable P_v : std_logic_vector(width - 1 downto 0) := (others => '0');
     begin
-        P_v(0) := '1';
-        if double = '1' and width > 1 then
-            P_v(1) := '1';
+        -- A codeword has at least four bits (one data bit at position 3) and with two data bits six
+        if width >= 4 then
+            P_v(3) := '1';
+        else
+            P_v(0) := '1';
+        end if;
+        if double = '1' then
+            if width >= 6 then
+                P_v(5) := '1';
+            elsif width >= 2 then
+                P_v(1) := '1';
+            end if;
         end if;
         return P_v;
     end function;

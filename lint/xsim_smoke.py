@@ -132,11 +132,12 @@ def top_levels():
         tops[n] = lambda c=config, w=width, e=extra: ocp_wrapper.wrapper(c, out_width=w, extra=e)
         tops[n + "_in_last"] = lambda c=config, w=width, e=extra: ocp_wrapper.wrapper(c, out_width=w,
                                                                                      use_in_last=True, extra=e)
-    for n, (w, d, u) in synth_check.ADAPTER.items():
+    for n, (w, d, u, le) in synth_check.ADAPTER.items():
         masks = {"last_mask": 0x3FC000, "last_value": 0x004000, "error_mask": 0x003000} if u == 22 else {}
-        tops[n] = lambda w=w, d=d, u=u, m=masks: ocp_wrapper.adapter_wrapper(w, d, u, **m)
-    for n, (config, in_w, out_w, stream_w) in synth_check.CHANNEL.items():
-        tops[n] = lambda c=config, i=in_w, o=out_w, s=stream_w: ocp_wrapper.channel_wrapper(c, i, o, s)
+        tops[n] = lambda w=w, d=d, u=u, le=le, m=masks: ocp_wrapper.adapter_wrapper(w, d, u, little_endian=le, **m)
+    for n, (config, in_w, out_w, stream_w, options) in synth_check.CHANNEL.items():
+        tops[n] = lambda c=config, i=in_w, o=out_w, s=stream_w, e=options: ocp_wrapper.channel_wrapper(c, i, o, s,
+                                                                                                       extra=e)
     # Channel of a reference system: c26 with an image of 64 x 64 x 48 samples, 32-bit words, 128-bit streams
     system = dict(ocp_configs.ALL["c26_tp_bil_near_abs"], large_n_x=64, large_n_y=64, large_n_z=48)
     tops["ch_c26_64x64x48"] = lambda: ocp_wrapper.channel_wrapper(system, 128, 32, 128)

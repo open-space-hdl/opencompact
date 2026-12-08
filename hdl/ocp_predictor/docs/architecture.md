@@ -129,10 +129,23 @@ table of the generics); no memory is initialised.
 | High-resolution sum | Omega + D + 12 | Dot product and local sum term; no overflow for C <= 18; wrapped to R bits (37) |
 | High-resolution predicted sample value | Omega + D + 6 | After clipping |
 | Quantizer operands | max(D, 16) + 2 | Error limits up to 16 bits |
+| Weight update scaling exponent rho(t) + D - Omega | Integer from vmin + D - Omega to vmax + D - Omega | With `RuntimeParams_g` from -6 + D - Omega to 9 + D - Omega |
 
 The quantizer divides |residual| + m, the distance of the prediction to the lower and to the upper sample limit plus
 m by 2 m + 1 in parallel; the remainder of the first division gives the clipped bin center without a multiplier:
 q (2 m + 1) = sgn(residual) (|residual| + m - remainder).
+
+The weight update scaling exponent is held as rho(t) + D - Omega, the exponent of the weight increment before the
+weight exponent offset (4.10.3). Its range is the set of values it takes: rho(t) = clip(vmin + floor((t - NX) / t_inc),
+vmin, vmax) (4.10.2) lies between vmin and vmax for every t, and vmin and vmax are the generics or, with
+`RuntimeParams_g`, the values of the image, which the interface restricts to -6 <= vmin <= vmax <= 9 (`ocp_core`
+limits them, CO-RP-02); the fields that carry the values of the image have the range -6 to 9 as well, so that also
+their initial values lie in it. Both ends occur: vmin at t = 0 of every band, vmax once (t - NX) / t_inc reaches
+vmax - vmin.
+The register and the shifters of the weight increments (two per weight, for both signs of the error) therefore have
+the width of these values and no more. With the full integer range of -64 to 63 the width of the shifters depended on
+whether the synthesis tool proved the sign bit constant: in the c11 configuration on PolarFire (Synplify) small
+changes elsewhere in the core, such as the bit positions of the error injection, doubled the LUTs of the core.
 
 ## 7. Interfaces
 

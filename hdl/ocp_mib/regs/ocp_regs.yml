@@ -15,7 +15,7 @@
 # A reset value written as text depends on generics; status fields have none. Counters are 32 bits
 # wide and saturate. Codes of enumerations are the values of the header fields (CCSDS 5.3).
 
-id: 0x4F435003
+id: 0x4F435004
 addr_bits: 8
 
 registers:
@@ -23,7 +23,7 @@ registers:
     offset: 0x000
     description: Identification of the core and version of the register map
     fields:
-      - {name: ID, bits: "31:0", access: RO, reset: 0x4F435003, description: "Bits 31:8 the prefix of the core in ASCII (0x4F4350, OCP), as in the other Open Space HDL cores; bits 7:0 the version of the register map (3)"}
+      - {name: ID, bits: "31:0", access: RO, reset: 0x4F435004, description: "Bits 31:8 the prefix of the core in ASCII (0x4F4350, OCP), as in the other Open Space HDL cores; bits 7:0 the version of the register map (4)"}
 
   - name: GENERICS
     offset: 0x004
@@ -33,6 +33,9 @@ registers:
       - {name: OUT_STREAM_BYTES, bits: "9:5", access: RO, reset: OutStreamWidth_g / 8, description: Bytes per beat of the compressed image stream}
       - {name: OUT_BYTES, bits: "13:10", access: RO, reset: OutWidth_g / 8, description: Bytes per word at the output of ocp_core}
       - {name: SAMPLE_BYTES, bits: "16:14", access: RO, reset: ceil(DynamicRange_g / 8), description: Bytes per sample container in the SDUs}
+      - {name: ECC_IMAGE_ERROR, bits: "22", access: RO, reset: EccImageError_g, description: "Image flag of double memory errors: a detected double error flags the images in the compressor with Out_Error, counted in IMAGES_ECC"}
+      - {name: COUNT_FRAMING, bits: "21", access: RO, reset: not UseEndMark_g, description: "Image framing by the sample count: every image ends after its NX NY NZ samples, the SDUs carry no end mark ('0': the end mark of an SDU ends an image)"}
+      - {name: LITTLE_ENDIAN, bits: "20", access: RO, reset: LittleEndian_g, description: "Byte order of the sample containers in the SDUs: '1' little-endian, '0' big-endian"}
       - {name: RUNTIME_PARAMS, bits: "19", access: RO, reset: RuntimeParams_g, description: "Runtime parameters: user-defined data, M, the weight update and the entropy coder parameters (NEXT_SAMPLES to NEXT_BLOCK)"}
       - {name: RUNTIME_CONFIG, bits: "18", access: RO, reset: RuntimeConfig_g, description: "Runtime configuration of the image dimensions and error limit values (NEXT_X to NEXT_LIMITS, CONTROL, STATUS)"}
       - {name: SPECULATION, bits: "17", access: RO, reset: Speculation_g, description: Speculative weight loop of the predictor}
@@ -128,7 +131,7 @@ registers:
 
   - name: IMAGES_ABORTED
     offset: 0x044
-    description: "Compressed images output with an error: aborted, ended by a faulty SDU, or with a missing end mark"
+    description: "Compressed images output with an error: aborted, ended by a faulty SDU, with a missing end mark, or flagged by a double memory error (IMAGES_ECC)"
     fields:
       - {name: COUNT, bits: "31:0", access: RC, reset: 0, description: Images}
 
@@ -155,6 +158,12 @@ registers:
     description: "Detected double bit errors in the memories of the compressor (clock cycles with at least one)"
     fields:
       - {name: COUNT, bits: "31:0", access: RC, reset: 0, description: Errors}
+
+  - name: IMAGES_ECC
+    offset: 0x058
+    description: "Compressed images output with the flag of a double memory error: the images in the compressor when a double error was detected (ECC_IMAGE_ERROR; zero otherwise); also counted in IMAGES_ABORTED"
+    fields:
+      - {name: COUNT, bits: "31:0", access: RC, reset: 0, description: Images}
 
   - name: CONTROL
     offset: 0x060
@@ -217,9 +226,9 @@ registers:
     offset: 0x084
     description: "Runtime parameters: weight update scaling exponent parameters of the next images (zero without the runtime parameters)"
     fields:
-      - {name: VMAX, bits: "21:17", access: RW, reset: WeightUpdateVmax_g, description: "Final weight update scaling exponent vmax, VMIN to 9 (two's complement)"}
-      - {name: VMIN, bits: "16:12", access: RW, reset: WeightUpdateVmin_g, description: "Initial weight update scaling exponent vmin, -6 to 9 (two's complement)"}
-      - {name: UPDATE_INTERVAL, bits: "11:8", access: RW, reset: WeightUpdateInterval_g, description: "Weight update scaling exponent change interval exponent, 4 to 11"}
+      - {name: VMAX, bits: "21:17", access: RW, reset: WeightUpdateVmax_g, description: "Final weight update scaling exponent vmax, VMIN to 9 (two's complement); a COMMIT with a value below VMIN or from 10 to 15 sets STATUS.CFG_ERROR and changes nothing"}
+      - {name: VMIN, bits: "16:12", access: RW, reset: WeightUpdateVmin_g, description: "Initial weight update scaling exponent vmin, -6 to 9 (two's complement); a COMMIT with -16 to -7 or 10 to 15 sets STATUS.CFG_ERROR and changes nothing"}
+      - {name: UPDATE_INTERVAL, bits: "11:8", access: RW, reset: WeightUpdateInterval_g, description: "Weight update scaling exponent change interval exponent, 4 to 11; a COMMIT with 0 to 3 or 12 to 15 sets STATUS.CFG_ERROR and changes nothing"}
 
   - name: NEXT_ADAPTIVE
     offset: 0x088

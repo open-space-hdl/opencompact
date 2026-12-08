@@ -89,7 +89,7 @@ with periodic error limit updating, the error limit values at the start of every
 | ID | Requirement | CCSDS |
 | --- | --- | --- |
 | PR-FT-01 | Sample representatives, local differences, weights and band-dependent periodic error limits shall be stored in memories with SECDED ECC; corrected single and detected double errors shall be signalled on `Ecc_Sec` and `Ecc_Ded`. | none |
-| PR-FT-02 | The predictor shall inject a single or a double bit error into the next word written into its memory selected by `ErrInj_Channel` (channels 0 to 11). | none |
+| PR-FT-02 | The predictor shall inject a single or a double bit error into the next word written into its memory selected by `ErrInj_Channel` (channels 0 to 11), into one or two data bits of the SECDED codeword (CO-IF-04). | none |
 
 ## 3. Configuration parameters
 
@@ -136,3 +136,4 @@ Per-band tables are `integer_vector` generics; the last element repeats for the 
 | --- | --- |
 | Periodic error limit updating needs BI order | CCSDS 4.8.2.4.4 |
 | An image of width 1 needs reduced prediction and column-oriented local sums | CCSDS 4.3.1, 4.4.1; checked by an assertion during elaboration |
+| With `RuntimeParams_g` true, -6 <= `Cfg_WeightVmin` <= `Cfg_WeightVmax` <= 9 | CCSDS 4.10.2; the range of the weight update scaling exponent (architecture section 6); `ocp_core` limits the values (CO-RP-02) |

@@ -117,3 +117,15 @@ GENERICS gets the field RUNTIME_PARAMS (bit 19, RO), and the ID the version 3 (0
 SAMPLES.USER_DATA, ORDER.SUB_FRAME_DEPTH, WEIGHTS.VMAX, VMIN and UPDATE_INTERVAL, ADAPTIVE.ACCU_INIT, INITIAL_COUNT,
 RESCALE_SIZE and UNARY_LIMIT and BLOCK.REF_INTERVAL read the `Act_` inputs with `RuntimeParams_g`. Like the
 registers of section 5 the new registers rely on the TMR of the synthesis tool.
+
+## 7. Options of the channel (register map version 4)
+
+GENERICS gets the fields LITTLE_ENDIAN (bit 20, RO, `LittleEndian_g`), COUNT_FRAMING (bit 21, RO, '1' when
+`UseEndMark_g` is false) and ECC_IMAGE_ERROR (bit 22, RO, `EccImageError_g`), and the ID the version 4 (0x4F435004).
+The fields read '0' with the defaults of the generics, so GENERICS of a channel without the options reads as in
+version 3. They are constants of the read multiplexer, like the other fields of GENERICS.
+
+The counter IMAGES_ECC (0x058, RC) follows ECC_UNCORRECTABLE in the counter array and counts `Ev_ImageEcc` like the
+other counters. It exists only with `EccImageError_g`: the counter array has six or seven entries, and without the
+option 0x058 is an unused address that reads zero, so the counter logic of a channel without the option is that of
+version 3.

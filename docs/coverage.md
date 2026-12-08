@@ -25,18 +25,19 @@ Closure rules:
 
 ## 2. Results
 
-Run on 2026-11-18 and 2026-11-19 with Open Logic 4.8.0-ft.2: 622 tests (the testbenches of the predictor and its
+Run on 2026-12-06 and 2026-12-07 with Open Logic 4.8.0-ft.2: 672 tests (the testbenches of the predictor and its
 image-start sequencer, the entropy coders, the bit packer and the core with all configurations of
 `tools/ocp_configs.py`, the runtime configurations and the runtime parameter configurations, the core configurations
-also with the image framing and the aborted images at every abort position, the idle core after a reset, and the
-testbenches of the input adapter, the MIB and the channel), all passed in QuestaSim as in GHDL, in one run with code
-coverage: the RTL changed in this release, so a run with coverage is the functional evidence and the code coverage
-at once. The regression ran in twelve parts by testbench; `vcover merge` combines the coverage databases of all
-parts. Numbers are covered/total bins per file; bold marks a metric with misses.
+also with the image framing and the aborted images at every abort position, the idle core after a reset, the image
+flag of double memory errors, and the testbenches of the input adapter, the MIB and the channel with the options of
+the channel), all passed in QuestaSim as in GHDL, in one run with code coverage: the RTL changed in this release, so
+a run with coverage is the functional evidence and the code coverage at once. The configuration of 512 bands
+(TC-CO-69) runs in GHDL only. The regression ran in twelve parts by testbench; `vcover merge` combines the coverage
+databases of all parts. Numbers are covered/total bins per file; bold marks a metric with misses.
 
 | File | Statements | Branches | Conditions | Expressions | FSM States | FSM Transitions |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ocp_pkg.vhd` | **101 / 114 (88.6 %)** | **46 / 51 (90.2 %)** | **1 / 2 (50.0 %)** | **16 / 33 (48.5 %)** | | |
+| `ocp_pkg.vhd` | **101 / 116 (87.1 %)** | **48 / 56 (85.7 %)** | | **16 / 33 (48.5 %)** | | |
 | `ocp_predictor.vhd` | **789 / 792 (99.6 %)** | **378 / 379 (99.7 %)** | **85 / 108 (78.7 %)** | **70 / 75 (93.3 %)** | | |
 | `ocp_sample_adaptive_coder.vhd` | 125 / 125 | 47 / 47 | 9 / 9 | 14 / 14 | | |
 | `ocp_hybrid_coder.vhd` | **221 / 222 (99.5 %)** | **71 / 73 (97.3 %)** | **24 / 25 (96.0 %)** | 16 / 16 | 3 / 3 | 4 / 4 |
@@ -45,18 +46,21 @@ parts. Numbers are covered/total bins per file; bold marks a metric with misses.
 | `ocp_header.vhd` | 212 / 212 | 78 / 78 | 8 / 8 | | | |
 | `ocp_bit_packer.vhd` | 105 / 105 | 31 / 31 | 2 / 2 | | | |
 | `ocp_image_framer.vhd` | **73 / 74 (98.6 %)** | **39 / 40 (97.5 %)** | 9 / 9 | 8 / 8 | 2 / 2 | 2 / 2 |
-| `ocp_core.vhd` | 205 / 205 | 111 / 111 | 23 / 23 | 9 / 9 | | |
-| `ocp_input_adapter.vhd` | **47 / 48 (97.9 %)** | **19 / 20 (95.0 %)** | 11 / 11 | 12 / 12 | 2 / 2 | 2 / 2 |
-| `ocp_mib.vhd` | 218 / 218 | **122 / 123 (99.2 %)** | **25 / 27 (92.6 %)** | 42 / 42 | | |
-| `ocp_channel.vhd` | 14 / 14 | 5 / 5 | 3 / 3 | **8 / 10 (80.0 %)** | | |
+| `ocp_core.vhd` | 218 / 218 | 121 / 121 | **29 / 31 (93.5 %)** | **16 / 17 (94.1 %)** | | |
+| `ocp_input_adapter.vhd` | **49 / 50 (98.0 %)** | **21 / 22 (95.5 %)** | 11 / 11 | 12 / 12 | 2 / 2 | 2 / 2 |
+| `ocp_mib.vhd` | 222 / 222 | **122 / 123 (99.2 %)** | **25 / 27 (92.6 %)** | 42 / 42 | | |
+| `ocp_channel.vhd` | 15 / 15 | 5 / 5 | 3 / 3 | **12 / 14 (85.7 %)** | | |
 | `ocp_image_start.vhd` | **53 / 54 (98.1 %)** | **31 / 32 (96.9 %)** | | 11 / 11 | 3 / 3 | **3 / 4 (75.0 %)** |
-| Total | 2414 / 2434 (99.2 %) | 1092 / 1104 (98.9 %) | 224 / 254 (88.2 %) | 224 / 248 (90.3 %) | 10 / 10 (100.0 %) | 11 / 12 (91.7 %) |
+| Total | 2434 / 2456 (99.1 %) | 1106 / 1121 (98.7 %) | 229 / 260 (88.1 %) | 235 / 260 (90.4 %) | 10 / 10 (100.0 %) | 11 / 12 (91.7 %) |
 
-Every statement and branch that runs in simulation is covered except six items (the recovery branches of the state
+Every statement and branch that runs in simulation is covered except seven items (the recovery branches of the state
 machines of the tail, the image framer, the input adapter and the image-start sequencer, the wait of the flush words
-of the tail, and the implicit `else` of the register decoder of the runtime parameters of the MIB, which no caller
-reaches), and every condition and expression term whose value can change in a simulation is covered (the saturation of
-a 32-bit counter of the MIB needs 2^32 - 1 events); section 4 lists all misses. The predictor and the
+of the tail, the implicit `else` of the register decoder of the runtime parameters of the MIB, which no caller
+reaches, and the bit flip pattern of the error injection for codewords narrower than six bits, which no memory of the
+core has). Every condition and expression term whose value can change in a simulation is covered (the saturation of a
+32-bit counter of the MIB needs 2^32 - 1 events, and the counter of the images in the core never reaches its limit),
+except one row of the image flag of double memory errors: `Out_EccError` while the output has no word, which the
+requirements leave open and the regression does not produce. Section 4 lists all misses. The predictor and the
 sample-adaptive and block-adaptive coders are pipelines without state machines; the tail of the hybrid coder, the
 image framer, the input adapter and the image-start sequencer are the state machines, and all their states and
 transitions are reached except the recovery transition of the sequencer.
@@ -101,11 +105,13 @@ new test variant; no gap needed a change of the design.
 | `ocp_image_start.vhd` | `when others` of the sequencer state machine (statement, branch and transition) | Recovery from an illegal state; needs an upset in the state register |
 | `ocp_predictor.vhd` | Expression rows with `RuntimeConfig_g` = false of `RuntimeConfig_g and SeqDone = '1'`, `RunRows_c or (RuntimeConfig_g and RunRows = '1')` and `not Periodic_c and not RuntimeConfig_g` | The rows need a value that the other term cannot take for that generic value: with `RuntimeConfig_g` false the image-start sequencer never signals done and the item field RunRows is never '1' (it is written only with the generic true); the condition of the two constants is static, and both of its branches are covered |
 | `ocp_mib.vhd` | Condition term `r.Cnt(i) /= (others => '1')` false: an event at a saturated counter | A counter saturates after 2^32 - 1 events, which no simulation reaches; the saturation is verified by inspection ([MIB verification plan](../hdl/ocp_mib/docs/verification_plan.md), section 4) |
-| `ocp_channel.vhd` | Expression terms `WordValid` = '0' and `WordLast` = '0' of the event of an aborted image (`WordValid and WordReady and WordLast and WordError`) | `Out_Error` of the core is '1' only with `Out_Valid` and `Out_Last` (CO-FR-05), so `WordError` = '1' implies both terms |
+| `ocp_channel.vhd` | Expression terms `WordValid` = '0' and `WordLast` = '0' of the event of an image with a double memory error (`WordValid and WordReady and WordLast and WordEcc`) | `Out_EccError` of the core is '1' only with `Out_Valid` and `Out_Last` (CO-EF-01, CO-EF-03), so `WordEcc` = '1' implies both terms. The same rows of the event of an aborted image (`WordError`) are covered because `Out_Error` is the OR of the framing flag and `Out_EccError`, one signal assignment behind `Out_Valid` and `Out_Last`: they are counted in the delta cycle after the last word of a flagged image, in which `WordError` still has the value of that word; `Out_Error` is '1' only with `Out_Valid` and `Out_Last` (CO-FR-05) |
 | `ocp_hybrid_coder.vhd` | Flush words of the tail waiting for room in the codeword buffer | The buffer has at least two free entries when the last item of an image enters the coder, and the short flush words join in the held codeword: the wait needs flush words that fill more than one codeword while the output takes none, which the regression does not produce |
 | `ocp_block_adaptive_coder.vhd` | Condition terms `r.Idx /= J_c - 1` and `r.S2Valid = '0'` false while the selection stage holds a block | With three block buffers, a block in the selection stage moves on within one cycle: a held selection stage would need a fourth buffer |
 | `ocp_hybrid_coder.vhd` | Condition term `I_v.Valid = '0'` false with no item in flight | An item at the output stage is counted in flight, so no item in flight implies no item at the output stage |
-| `ocp_pkg.vhd` | Condition term `width > 1` of the error injection pattern | The codeword width of a SECDED memory is always larger than one bit |
+| `ocp_pkg.vhd` | The bit flip pattern of the error injection for codewords narrower than six bits (`injPattern`: the statements and branches for fewer than four and fewer than six bits) | Every memory of the core holds at least two data bits per word (D >= 2), so its SECDED codeword has at least six bits and the data bits at positions 3 and 5 |
+| `ocp_core.vhd` | Condition terms `InCore_v < InCoreMax_c` false at the start of an image and `InCore_v > 0` false with the last word of an image (image flag of double memory errors) | The core holds far fewer than 63 images (`ocp_core` architecture, section 4.1), and a simulation assertion stops at the limit; the last word of an image leaves after its start was counted, and `Rst` clears the counter with the image pipeline |
+| `ocp_core.vhd` | Expression term `OutValid` = '0' of `Out_EccError` (`OutValid and OutLast and Flagged > 0`) | The row needs the output without a word (`Out_Last` of a flagged last word held) while a further flagged image is in the core, which the sequences of `test_ecc_flags` do not produce. The requirements define `Out_EccError` with a word only (CO-EF-01, CO-EF-03), and a sink of the stream reads it only with `Out_Valid` |
 | `ocp_predictor.vhd` | Condition terms `i.AAlways = '1'`, `i.BAlways = '1'` (error sign thresholds) | Always false: a sample lies between smin and smax, so the thresholds are never beyond the range of the high-resolution predicted sample |
 | `ocp_predictor.vhd` | Condition term `Val_v < 0` false with `Sat_v` (weight increment) | `Sat_v` is set only for a value other than zero, and a positive value is handled by the branch before |
 | `ocp_predictor.vhd` | Condition terms on constants of the generics (`Periodic_c`, `Narrow_c`, `P_c > 0`, `Cmax_c > 0`, `i < Lcross_c`, `j < Cmax_c`) | Constant in every configuration; with the constant evaluated first the other terms are not evaluated, so focused condition coverage cannot see their rows. Both values of every constant occur in the regression |

@@ -5,9 +5,11 @@ every module; a module is done when its verification report is written and its r
 
 ## Technology readiness
 
-The core is at **TRL 4** (tested on hardware in the laboratory) for the four configurations that ran on hardware,
-described below, and at TRL 3 (fully verified by simulation) for every other configuration and function. It has no
-flight heritage. The [TRL page](https://openspacehdl.org/trl/) explains what the levels mean for an IP core.
+Version 1.0.0 of the core is at **TRL 4** (tested on hardware in the laboratory) for the four configurations that ran on
+hardware, described below. Version 1.1.0 is at TRL 3 (fully verified by simulation) for every configuration and
+function: it changes the HDL of the four configurations in the predictor, and the hardware test has not been repeated
+with it. The core has no flight heritage. The [TRL page](https://openspacehdl.org/trl/) explains what the levels mean
+for an IP core.
 
 ### Evidence
 
@@ -21,7 +23,15 @@ near-lossless channel. In the rate test, the four channels together took 9.18 Gb
 four `ocp_channel` instances use 59767 LUTs, 30125 flip-flops, 14 RAMB36 tiles, 1 URAM and 58 DSP blocks together
 (10020 to 18149 LUTs per channel). The system's hardware test plan and report are the evidence; they state which
 requirements of the core each test case exercised. Version 1.0.0 has the HDL of 0.3.2 unchanged (sources,
-testbenches and Open Logic pin), so the evidence applies to it.
+testbenches and Open Logic pin), so the evidence applies to it. Version 1.1.0 changes the HDL of the four
+configurations: the field of the weight update scaling exponent rho(t) + D - Omega of the predictor has the range of its
+values instead of -64 to 63 (`ocp_predictor` architecture section 6). The GHDL netlists of the four channels differ from
+those of 1.0.0 in no memory and in no register bit except this field (2 bits less in each pipeline stage of the
+predictor); the other differences are combinational: the identification constant of the register map, the bit positions
+of the error injection, which act only while the injection inputs are '1' ('0' in the system), and the default paths of
+the new options (verification reports of `ocp_core`, TC-CO-68, and `ocp_predictor`, TC-PR-43). The regression of 1.1.0
+passes, but the evidence of the hardware test is for 1.0.0; the four configurations of 1.1.0 return to TRL 4 with a
+hardware test of the reference system with 1.1.0.
 
 ### Scope of TRL 4
 
@@ -66,6 +76,7 @@ configurations are in the [user guide](user_guide.md#8-resources-and-performance
 
 | Next level | What is needed | State |
 | --- | --- | --- |
+| TRL 4 for 1.1.0 | Hardware test of spfi_compress with OpenCompact 1.1.0 (the test plan of the 1.0.0 run) | Open |
 | TRL 5 | Radiation-tolerant target FPGA; single-event effects test (heavy-ion or proton beam) with the core in operation that confirms the single-event mitigation (ECC of the memories, TMR, safe state machines) and quantifies the error rates (ECSS-E-HB-11A, Annex B, Table B-1); operation over the temperature range | Open |
 
 A configuration outside the scope of TRL 4 reaches TRL 4 through the hardware test of a reference system that uses it.

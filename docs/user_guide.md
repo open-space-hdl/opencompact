@@ -333,7 +333,7 @@ shows the option (COUNT_FRAMING); the [channel specification](../hdl/ocp_channel
 counter steps (section 3).
 
 The options `LittleEndian_g`, `UseEndMark_g` = false and `EccImageError_g` are verified by simulation (TRL 3); the
-configurations at TRL 4 (roadmap) use their defaults.
+configurations at TRL 4 with version 1.0.0 (roadmap) use their defaults.
 
 ### 4.4 Runtime configuration
 
